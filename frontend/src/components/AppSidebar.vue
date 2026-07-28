@@ -71,6 +71,7 @@ function selectStage(stage: AnalysisStage) {
               <SidebarMenuButton
                 tooltip="工况需求分析"
                 :is-active="activeStage === 'demand'"
+                :aria-current="activeStage === 'demand' ? 'page' : undefined"
                 @click="selectStage('demand')"
               >
                 <ActivityIcon />
@@ -85,6 +86,7 @@ function selectStage(stage: AnalysisStage) {
               <SidebarMenuButton
                 tooltip="电机方案评价"
                 :is-active="activeStage === 'motor'"
+                :aria-current="activeStage === 'motor' ? 'page' : undefined"
                 @click="selectStage('motor')"
               >
                 <CpuIcon />
@@ -99,6 +101,7 @@ function selectStage(stage: AnalysisStage) {
               <SidebarMenuButton
                 tooltip="动力总成评价"
                 :is-active="activeStage === 'powertrain'"
+                :aria-current="activeStage === 'powertrain' ? 'page' : undefined"
                 @click="selectStage('powertrain')"
               >
                 <WaypointsIcon />

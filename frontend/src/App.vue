@@ -458,7 +458,7 @@ watch(
         </div>
       </header>
 
-      <div class="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 p-4 md:p-6 lg:p-8">
+      <div class="flex w-full max-w-none flex-1 flex-col gap-6 p-4 md:p-6 xl:p-8">
       <Alert v-if="errorMessage" variant="destructive" class="mb-6">
         <AlertTriangleIcon />
         <AlertTitle>操作未完成</AlertTitle>
@@ -522,9 +522,6 @@ watch(
                   <AlertDescription>{{ warning }}</AlertDescription>
                 </Alert>
               </CardContent>
-              <CardFooter class="text-sm text-muted-foreground">
-                上传新工况会清空三个阶段的计算结果，避免旧结果与新数据混用。
-              </CardFooter>
             </Card>
 
             <Card>
@@ -534,7 +531,7 @@ watch(
                   2. 整车与传动参数
                 </CardTitle>
                 <CardDescription>
-                  默认值取自论文示例车型；修改参数后需重新计算工况需求。
+                  默认值取自论文示例车型，可按当前车型修改。
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -752,9 +749,6 @@ watch(
                   <AlertDescription>{{ warning }}</AlertDescription>
                 </Alert>
               </CardContent>
-              <CardFooter class="text-sm text-muted-foreground">
-                上传新 MAP 会清空当前电机评价结果，但不会清空第一阶段需求结果。
-              </CardFooter>
             </Card>
 
             <Card>
@@ -1067,9 +1061,6 @@ watch(
                   </AlertDescription>
                 </Alert>
               </CardContent>
-              <CardFooter class="text-sm text-muted-foreground">
-                更换控制器或减速器数据只清空第三阶段结果，不影响前两阶段。
-              </CardFooter>
             </Card>
 
             <Card>
