@@ -1,0 +1,454 @@
+from __future__ import annotations
+
+from io import BytesIO
+
+from fastapi.testclient import TestClient
+from openpyxl import Workbook
+
+from app.main import app
+
+
+client = TestClient(app)
+
+
+def test_health() -> None:
+    response = client.get("/api/health")
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+
+
+def test_parse_cycle_and_run_demand_analysis() -> None:
+    csv_content = b"time_s,speed_kmh\n0,0\n1,10\n2,20\n3,20\n"
+    parse_response = client.post(
+        "/api/cycles/parse",
+        files={"file": ("cycle.csv", csv_content, "text/csv")},
+    )
+    assert parse_response.status_code == 200
+    cycle = parse_response.json()
+    assert cycle["sample_count"] == 4
+    assert cycle["max_speed_kmh"] == 20
+
+    analysis_response = client.post(
+        "/api/demand-analysis",
+        json={
+            "cycle_points": cycle["points"],
+            "vehicle": {
+                "mass_kg": 930,
+                "frontal_area_m2": 2.162,
+                "drag_coefficient": 0.385,
+                "rolling_resistance_coefficient": 0.0075,
+                "wheel_radius_m": 0.247,
+                "gear_ratio": 6.736,
+                "reducer_efficiency": 0.97,
+                "road_grade_pct": 0,
+                "rotating_mass_factor": 1.05,
+                "air_density_kg_m3": 1.225,
+            },
+        },
+    )
+    assert analysis_response.status_code == 200
+    result = analysis_response.json()
+    assert len(result["points"]) == 4
+    assert result["summary"]["peak_motor_speed_rpm"] > 0
+    assert result["summary"]["peak_motor_torque_nm"] > 0
+    assert result["summary"]["traction_mechanical_energy_kwh"] > 0
+    assert "不使用" in result["scope"]
+
+
+def test_parse_cycle_with_chinese_headers() -> None:
+    csv_content = (
+        "\ufeff时间(s),车速(km/h)\n"
+        "0,0.0\n"
+        "1,3.2\n"
+        "2,5.4\n"
+    ).encode("utf-8")
+    response = client.post(
+        "/api/cycles/parse",
+        files={"file": ("cltc-p.csv", csv_content, "text/csv")},
+    )
+
+    assert response.status_code == 200
+    cycle = response.json()
+    assert cycle["sample_count"] == 3
+    assert cycle["duration_s"] == 2
+    assert cycle["max_speed_kmh"] == 5.4
+    assert any("时间(s) → time_s" in warning for warning in cycle["warnings"])
+    assert any("车速(km/h) → speed_kmh" in warning for warning in cycle["warnings"])
+
+
+def test_parse_cycle_converts_mps_header_to_kmh() -> None:
+    response = client.post(
+        "/api/cycles/parse",
+        files={
+            "file": (
+                "cycle-mps.csv",
+                "time(s),speed(m/s)\n0,0\n1,10\n".encode(),
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+    cycle = response.json()
+    assert cycle["max_speed_kmh"] == 36
+    assert any("m/s" in warning for warning in cycle["warnings"])
+
+
+def test_rejects_cycle_without_required_columns() -> None:
+    response = client.post(
+        "/api/cycles/parse",
+        files={"file": ("bad.csv", b"time,velocity\n0,0\n1,10\n", "text/csv")},
+    )
+    assert response.status_code == 422
+    assert "缺少必需字段" in response.json()["detail"]
+
+
+def test_constant_speed_distance() -> None:
+    response = client.post(
+        "/api/demand-analysis",
+        json={
+            "cycle_points": [
+                {"time_s": 0, "speed_kmh": 60},
+                {"time_s": 60, "speed_kmh": 60},
+            ],
+            "vehicle": {},
+        },
+    )
+    assert response.status_code == 200
+    summary = response.json()["summary"]
+    assert abs(summary["distance_km"] - 1.0) < 1e-6
+    assert summary["max_acceleration_mps2"] == 0
+
+
+def test_parse_motor_map_and_evaluate_motor_efficiency() -> None:
+    map_csv = (
+        b"motor_speed_rpm,motor_torque_nm,efficiency\n"
+        b"0,0,90\n"
+        b"6000,0,90\n"
+        b"0,500,90\n"
+        b"6000,500,90\n"
+    )
+    map_response = client.post(
+        "/api/motor-maps/parse",
+        files={"file": ("motor-map.csv", map_csv, "text/csv")},
+    )
+    assert map_response.status_code == 200
+    motor_map = map_response.json()
+    assert motor_map["max_efficiency"] == 0.9
+    assert motor_map["warnings"]
+
+    demand_response = client.post(
+        "/api/demand-analysis",
+        json={
+            "cycle_points": [
+                {"time_s": 0, "speed_kmh": 0},
+                {"time_s": 1, "speed_kmh": 10},
+                {"time_s": 2, "speed_kmh": 20},
+                {"time_s": 3, "speed_kmh": 20},
+            ],
+            "vehicle": {},
+        },
+    )
+    assert demand_response.status_code == 200
+    demand = demand_response.json()
+
+    evaluation_response = client.post(
+        "/api/motor-evaluations",
+        json={
+            "demand_points": demand["points"],
+            "motor_map": {
+                "speed_axis_rpm": motor_map["speed_axis_rpm"],
+                "torque_axis_nm": motor_map["torque_axis_nm"],
+                "efficiency_grid": motor_map["efficiency_grid"],
+            },
+        },
+    )
+    assert evaluation_response.status_code == 200
+    evaluation = evaluation_response.json()
+    assert evaluation["summary"]["sample_coverage_pct"] == 100
+    assert evaluation["summary"]["energy_coverage_pct"] == 100
+    assert evaluation["summary"]["average_efficiency"] == 0.9
+    assert evaluation["summary"]["covered_input_energy_kwh"] > 0
+    assert evaluation["summary"]["uncovered_sample_count"] == 0
+
+
+def test_parse_motor_map_xlsx() -> None:
+    workbook = Workbook()
+    worksheet = workbook.active
+    worksheet.title = "牵引效率MAP"
+    worksheet.append(["motor_speed_rpm", "motor_torque_nm", "efficiency"])
+    worksheet.append([0, 0, 80])
+    worksheet.append([6000, 0, 85])
+    worksheet.append([0, 500, 90])
+    worksheet.append([6000, 500, 95])
+    buffer = BytesIO()
+    workbook.save(buffer)
+    workbook.close()
+
+    response = client.post(
+        "/api/motor-maps/parse",
+        files={
+            "file": (
+                "motor-map.xlsx",
+                buffer.getvalue(),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+    motor_map = response.json()
+    assert motor_map["file_name"] == "motor-map.xlsx"
+    assert motor_map["point_count"] == 4
+    assert motor_map["min_efficiency"] == 0.8
+    assert motor_map["max_efficiency"] == 0.95
+    assert "牵引效率MAP" in motor_map["warnings"][0]
+
+
+def test_parse_sparse_matrix_motor_map_xlsx() -> None:
+    workbook = Workbook()
+    worksheet = workbook.active
+    worksheet.title = "矩阵效率MAP"
+    worksheet.append([None, 0, 500, 1000])
+    worksheet.append([0, 0.91, 0.87, 0.82])
+    worksheet.append([5, 0.91, 0.89, 0.87])
+    worksheet.append([10, 0.91, 0.91, None])
+    buffer = BytesIO()
+    workbook.save(buffer)
+    workbook.close()
+
+    response = client.post(
+        "/api/motor-maps/parse",
+        files={
+            "file": (
+                "matrix-map.xlsx",
+                buffer.getvalue(),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+    motor_map = response.json()
+    assert motor_map["speed_axis_rpm"] == [0, 500, 1000]
+    assert motor_map["torque_axis_nm"] == [0, 5, 10]
+    assert motor_map["point_count"] == 8
+    assert motor_map["efficiency_grid"][2][2] is None
+    assert motor_map["min_efficiency"] == 0.82
+    assert motor_map["max_efficiency"] == 0.91
+    assert any("二维矩阵格式" in warning for warning in motor_map["warnings"])
+    assert any("有效运行包络外" in warning for warning in motor_map["warnings"])
+
+
+def test_motor_evaluation_reports_out_of_map_points() -> None:
+    demand_response = client.post(
+        "/api/demand-analysis",
+        json={
+            "cycle_points": [
+                {"time_s": 0, "speed_kmh": 0},
+                {"time_s": 1, "speed_kmh": 50},
+                {"time_s": 2, "speed_kmh": 100},
+            ],
+            "vehicle": {},
+        },
+    )
+    demand = demand_response.json()
+    response = client.post(
+        "/api/motor-evaluations",
+        json={
+            "demand_points": demand["points"],
+            "motor_map": {
+                "speed_axis_rpm": [0, 1000],
+                "torque_axis_nm": [0, 20],
+                "efficiency_grid": [[0.8, 0.85], [0.82, 0.87]],
+            },
+        },
+    )
+    assert response.status_code == 200
+    result = response.json()
+    assert result["summary"]["uncovered_sample_count"] > 0
+    assert result["summary"]["sample_coverage_pct"] < 100
+    assert result["out_of_map_points"]
+
+
+def test_sparse_map_blank_cell_is_outside_operating_envelope() -> None:
+    response = client.post(
+        "/api/motor-evaluations",
+        json={
+            "demand_points": [
+                {
+                    "time_s": 0,
+                    "speed_kmh": 10,
+                    "acceleration_mps2": 0,
+                    "drive_force_n": 100,
+                    "wheel_torque_nm": 20,
+                    "wheel_power_kw": 1,
+                    "motor_speed_rpm": 750,
+                    "motor_torque_nm": 7.5,
+                    "motor_power_kw": 1,
+                    "interval_energy_kwh": 0.001,
+                },
+                {
+                    "time_s": 1,
+                    "speed_kmh": 10,
+                    "acceleration_mps2": 0,
+                    "drive_force_n": 100,
+                    "wheel_torque_nm": 20,
+                    "wheel_power_kw": 1,
+                    "motor_speed_rpm": 500,
+                    "motor_torque_nm": 5,
+                    "motor_power_kw": 1,
+                    "interval_energy_kwh": 0.001,
+                },
+            ],
+            "motor_map": {
+                "speed_axis_rpm": [0, 500, 1000],
+                "torque_axis_nm": [0, 5, 10],
+                "efficiency_grid": [
+                    [0.91, 0.87, 0.82],
+                    [0.91, 0.89, 0.87],
+                    [0.91, 0.91, None],
+                ],
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["summary"]["covered_sample_count"] == 1
+    assert result["summary"]["uncovered_sample_count"] == 1
+    assert "有效运行包络外" in result["out_of_map_points"][0]["reason"]
+
+
+def _constant_efficiency_map(efficiency: float) -> dict[str, object]:
+    return {
+        "speed_axis_rpm": [0, 10_000],
+        "torque_axis_nm": [0, 500],
+        "efficiency_grid": [
+            [efficiency, efficiency],
+            [efficiency, efficiency],
+        ],
+    }
+
+
+def _sample_demand_points() -> list[dict[str, object]]:
+    response = client.post(
+        "/api/demand-analysis",
+        json={
+            "cycle_points": [
+                {"time_s": 0, "speed_kmh": 0},
+                {"time_s": 1, "speed_kmh": 10},
+                {"time_s": 2, "speed_kmh": 20},
+                {"time_s": 3, "speed_kmh": 20},
+            ],
+            "vehicle": {},
+        },
+    )
+    assert response.status_code == 200
+    return response.json()["points"]
+
+
+def test_parse_controller_and_reducer_maps() -> None:
+    map_csv = (
+        b"motor_speed_rpm,motor_torque_nm,efficiency\n"
+        b"0,0,95\n"
+        b"10000,0,95\n"
+        b"0,500,95\n"
+        b"10000,500,95\n"
+    )
+
+    for endpoint, file_name in (
+        ("/api/controller-maps/parse", "controller-map.csv"),
+        ("/api/reducer-maps/parse", "reducer-map.csv"),
+    ):
+        response = client.post(
+            endpoint,
+            files={"file": (file_name, map_csv, "text/csv")},
+        )
+        assert response.status_code == 200
+        parsed_map = response.json()
+        assert parsed_map["file_name"] == file_name
+        assert parsed_map["point_count"] == 4
+        assert parsed_map["min_efficiency"] == 0.95
+        assert all(
+            "电机有效运行包络" not in warning
+            for warning in parsed_map["warnings"]
+        )
+
+
+def test_powertrain_evaluation_with_constant_reducer_efficiency() -> None:
+    demand_points = _sample_demand_points()
+    response = client.post(
+        "/api/powertrain-evaluations",
+        json={
+            "demand_points": demand_points,
+            "motor_map": _constant_efficiency_map(0.9),
+            "controller_map": _constant_efficiency_map(0.95),
+            "gear_ratio": 6.736,
+            "baseline_reducer_efficiency": 0.97,
+            "reducer_efficiency": 0.96,
+            "reducer_map": None,
+        },
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    summary = result["summary"]
+    assert summary["sample_coverage_pct"] == 100
+    assert summary["energy_coverage_pct"] == 100
+    assert abs(summary["overall_efficiency"] - 0.96 * 0.9 * 0.95) < 1e-6
+    assert summary["dc_input_energy_kwh"] > summary["wheel_mechanical_energy_kwh"]
+    assert summary["reducer_loss_kwh"] > 0
+    assert summary["motor_loss_kwh"] > 0
+    assert summary["controller_loss_kwh"] > 0
+    expected_wheel_energy = sum(
+        max(point["interval_energy_kwh"] * 0.97, 0)
+        for point in demand_points
+        if point["motor_power_kw"] > 0 and point["motor_torque_nm"] > 0
+    )
+    assert abs(
+        summary["wheel_mechanical_energy_kwh"] - expected_wheel_energy
+    ) < 1e-6
+    assert abs(
+        summary["total_loss_kwh"]
+        - (
+            summary["dc_input_energy_kwh"]
+            - summary["covered_wheel_mechanical_energy_kwh"]
+        )
+    ) < 2e-6
+    assert result["component_coverage"][0]["source"] == "常数效率"
+    assert all(
+        item["energy_coverage_pct"] == 100
+        for item in result["component_coverage"]
+    )
+
+
+def test_powertrain_reports_component_specific_map_gap() -> None:
+    response = client.post(
+        "/api/powertrain-evaluations",
+        json={
+            "demand_points": _sample_demand_points(),
+            "motor_map": _constant_efficiency_map(0.9),
+            "controller_map": {
+                "speed_axis_rpm": [0, 100],
+                "torque_axis_nm": [0, 5],
+                "efficiency_grid": [[0.95, 0.95], [0.95, 0.95]],
+            },
+            "gear_ratio": 6.736,
+            "baseline_reducer_efficiency": 0.97,
+            "reducer_efficiency": 0.97,
+            "reducer_map": _constant_efficiency_map(0.98),
+        },
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["summary"]["sample_coverage_pct"] < 100
+    assert result["out_of_map_points"]
+    assert any(
+        "控制器" in point["missing_components"]
+        for point in result["out_of_map_points"]
+    )
+    reducer_coverage = result["component_coverage"][0]
+    assert reducer_coverage["source"] == "效率 MAP"
+    assert reducer_coverage["energy_coverage_pct"] == 100
