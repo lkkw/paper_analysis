@@ -474,8 +474,8 @@ watch(
             </AlertDescription>
           </Alert>
 
-          <div class="grid items-start gap-6 lg:grid-cols-[0.9fr_1.1fr]">
-            <Card>
+          <div class="grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">
+            <Card class="flex flex-col">
               <CardHeader>
                 <CardTitle class="flex items-center gap-2">
                   <FileSpreadsheetIcon />
@@ -485,7 +485,7 @@ watch(
                   支持英文或中文时间—车速表头，系统会自动识别字段和常见单位。
                 </CardDescription>
               </CardHeader>
-              <CardContent class="flex flex-col gap-5">
+              <CardContent class="flex flex-1 flex-col gap-5">
                 <FieldGroup>
                   <Field>
                     <FieldLabel for="cycle-file">工况 CSV 文件</FieldLabel>
@@ -524,7 +524,7 @@ watch(
               </CardContent>
             </Card>
 
-            <Card>
+            <Card class="flex flex-col">
               <CardHeader>
                 <CardTitle class="flex items-center gap-2">
                   <CalculatorIcon />
@@ -534,7 +534,7 @@ watch(
                   默认值取自论文示例车型，可按当前车型修改。
                 </CardDescription>
               </CardHeader>
-              <CardContent>
+              <CardContent class="flex-1">
                 <FieldGroup class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   <Field>
                     <FieldLabel for="mass">整车质量 (kg)</FieldLabel>
@@ -698,8 +698,8 @@ watch(
             </AlertDescription>
           </Alert>
 
-          <div class="grid items-start gap-6 lg:grid-cols-2">
-            <Card>
+          <div class="grid gap-6 lg:grid-cols-2">
+            <Card class="flex flex-col">
               <CardHeader>
                 <CardTitle class="flex items-center gap-2">
                   <MapIcon />
@@ -709,7 +709,7 @@ watch(
                   支持三列长表和二维矩阵 MAP；矩阵中的空白单元格会作为有效运行包络外区域。
                 </CardDescription>
               </CardHeader>
-              <CardContent class="flex flex-col gap-5">
+              <CardContent class="flex flex-1 flex-col gap-5">
                 <FieldGroup>
                   <Field>
                     <FieldLabel for="motor-map-file">电机效率 MAP 文件</FieldLabel>
@@ -751,7 +751,7 @@ watch(
               </CardContent>
             </Card>
 
-            <Card>
+            <Card class="flex flex-col">
               <CardHeader>
                 <CardTitle class="flex items-center gap-2">
                   <CpuIcon />
@@ -761,7 +761,7 @@ watch(
                   评价使用当前第一阶段结果和当前已上传的效率 MAP。
                 </CardDescription>
               </CardHeader>
-              <CardContent class="flex flex-col gap-4">
+              <CardContent class="flex flex-1 flex-col gap-4">
                 <div class="flex items-start justify-between gap-4 rounded-lg border p-4">
                   <div class="flex flex-col gap-1">
                     <p class="font-medium">工况需求结果</p>
@@ -872,7 +872,7 @@ watch(
                   <CardDescription>
                     填色与白色等高线表示电机效率，黑色虚线为有效转矩包络；
                     蓝色圆点为已覆盖牵引点，红色菱形为超出 MAP 的点。
-                    相近逐秒采样已合并，点越大表示出现次数越多。
+                    每个标记对应一个牵引采样点。
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -944,8 +944,8 @@ watch(
             </AlertDescription>
           </Alert>
 
-          <div class="grid items-start gap-6 lg:grid-cols-2">
-            <Card>
+          <div class="grid gap-6 lg:grid-cols-2">
+            <Card class="flex flex-col">
               <CardHeader>
                 <CardTitle class="flex items-center gap-2">
                   <ZapIcon />
@@ -955,7 +955,7 @@ watch(
                   控制器 MAP 必需；减速器可使用常数效率，也可上传 MAP 覆盖常数设置。
                 </CardDescription>
               </CardHeader>
-              <CardContent class="flex flex-col gap-5">
+              <CardContent class="flex flex-1 flex-col gap-5">
                 <FieldGroup>
                   <Field>
                     <FieldLabel for="controller-map-file">控制器效率 MAP</FieldLabel>
@@ -1063,7 +1063,7 @@ watch(
               </CardContent>
             </Card>
 
-            <Card>
+            <Card class="flex flex-col">
               <CardHeader>
                 <CardTitle class="flex items-center gap-2">
                   <WaypointsIcon />
@@ -1073,7 +1073,7 @@ watch(
                   三项输入齐备即可评价；第二阶段结果不作为第三阶段的前置条件。
                 </CardDescription>
               </CardHeader>
-              <CardContent class="flex flex-col gap-4">
+              <CardContent class="flex flex-1 flex-col gap-4">
                 <div class="flex items-start justify-between gap-4 rounded-lg border p-4">
                   <div class="flex flex-col gap-1">
                     <p class="font-medium">工况机械需求</p>

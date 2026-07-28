@@ -376,6 +376,41 @@ def test_parse_controller_and_reducer_maps() -> None:
         )
 
 
+def test_parse_reducer_output_shaft_matrix_with_similar_axis_ranges() -> None:
+    workbook = Workbook()
+    worksheet = workbook.active
+    worksheet.title = "减速器效率MAP"
+    worksheet.append(["输出轴", 0, 65, 130])
+    worksheet.append([0, 0.966, 0.961, 0.955])
+    worksheet.append([100, 0.968, 0.965, 0.962])
+    worksheet.append([200, 0.970, 0.969, 0.968])
+    buffer = BytesIO()
+    workbook.save(buffer)
+    workbook.close()
+
+    response = client.post(
+        "/api/reducer-maps/parse",
+        files={
+            "file": (
+                "ReducerMap.xlsx",
+                buffer.getvalue(),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+    reducer_map = response.json()
+    assert reducer_map["speed_axis_rpm"] == [0, 100, 200]
+    assert reducer_map["torque_axis_nm"] == [0, 65, 130]
+    assert reducer_map["efficiency_grid"][1][1] == 0.965
+    assert reducer_map["point_count"] == 9
+    assert any(
+        "首行为输出轴转矩、首列为输出轴转速" in warning
+        for warning in reducer_map["warnings"]
+    )
+
+
 def test_powertrain_evaluation_with_constant_reducer_efficiency() -> None:
     demand_points = _sample_demand_points()
     response = client.post(

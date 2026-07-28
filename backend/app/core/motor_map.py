@@ -5,6 +5,7 @@ import io
 import math
 from bisect import bisect_left
 from dataclasses import dataclass
+from typing import Literal
 from zipfile import BadZipFile
 
 from openpyxl import load_workbook
@@ -24,6 +25,7 @@ from app.models import (
 REQUIRED_COLUMNS = {"motor_speed_rpm", "motor_torque_nm", "efficiency"}
 MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_MAP_ROWS = 20_000
+MatrixOrientation = Literal["speed_horizontal", "speed_vertical"]
 
 
 class MotorMapValidationError(ValueError):
@@ -196,7 +198,8 @@ def _matrix_orientation(
     horizontal_axis: list[float],
     vertical_axis: list[float],
     corner_value: object,
-) -> str:
+    fallback: MatrixOrientation | None = None,
+) -> MatrixOrientation:
     corner_text = str(corner_value or "").strip().lower()
     speed_words = ("speed", "rpm", "转速")
     torque_words = ("torque", "n·m", "nm", "转矩", "扭矩")
@@ -219,6 +222,8 @@ def _matrix_orientation(
         return "speed_horizontal"
     if vertical_max >= 500 and vertical_max >= horizontal_max * 3:
         return "speed_vertical"
+    if fallback is not None:
+        return fallback
     raise MotorMapValidationError(
         "已检测到 XLSX 矩阵表，但无法判断转速轴方向。"
         "请在左上角注明“转矩/转速”，或改用三列长表格式。"
@@ -229,6 +234,7 @@ def _parse_motor_map_matrix(
     rows: list[tuple[object, ...]],
     file_name: str,
     worksheet_title: str,
+    orientation_hint: MatrixOrientation | None = None,
 ) -> MotorMapSummary:
     if len(rows) < 3 or len(rows[0]) < 3:
         names = "、".join(sorted(REQUIRED_COLUMNS))
@@ -272,6 +278,7 @@ def _parse_motor_map_matrix(
         horizontal_values,
         vertical_values,
         rows[0][0],
+        orientation_hint,
     )
 
     if len(horizontal_values) > 500 or len(vertical_values) > 500:
@@ -328,7 +335,11 @@ def _parse_motor_map_matrix(
     )
 
 
-def parse_motor_map_xlsx(content: bytes, file_name: str) -> MotorMapSummary:
+def parse_motor_map_xlsx(
+    content: bytes,
+    file_name: str,
+    matrix_orientation_hint: MatrixOrientation | None = None,
+) -> MotorMapSummary:
     _validate_file(content)
     try:
         workbook = load_workbook(
@@ -387,17 +398,26 @@ def parse_motor_map_xlsx(content: bytes, file_name: str) -> MotorMapSummary:
             all_rows,
             file_name,
             worksheet.title,
+            matrix_orientation_hint,
         )
     finally:
         workbook.close()
 
 
-def parse_motor_map_file(content: bytes, file_name: str) -> MotorMapSummary:
+def parse_motor_map_file(
+    content: bytes,
+    file_name: str,
+    matrix_orientation_hint: MatrixOrientation | None = None,
+) -> MotorMapSummary:
     lower_name = file_name.lower()
     if lower_name.endswith(".csv"):
         return parse_motor_map_csv(content, file_name)
     if lower_name.endswith(".xlsx"):
-        return parse_motor_map_xlsx(content, file_name)
+        return parse_motor_map_xlsx(
+            content,
+            file_name,
+            matrix_orientation_hint,
+        )
     raise MotorMapValidationError("请上传 CSV 或 XLSX 格式的电机效率 MAP。")
 
 

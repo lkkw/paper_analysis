@@ -5,6 +5,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 from app.core.demand import analyze_demand
 from app.core.drive_cycle import CycleValidationError, cycle_distance_km, parse_cycle_csv
 from app.core.motor_map import (
+    MatrixOrientation,
     MotorMapValidationError,
     evaluate_motor_map,
     parse_motor_map_file,
@@ -24,6 +25,12 @@ from app.models import (
 
 
 router = APIRouter(prefix="/api")
+
+
+def _replace_terms(text: str, replacements: dict[str, str]) -> str:
+    for source, target in replacements.items():
+        text = text.replace(source, target)
+    return text
 
 
 @router.get("/health")
@@ -83,6 +90,7 @@ async def parse_motor_map(file: UploadFile = File(...)) -> MotorMapSummary:
 async def _parse_component_map(
     file: UploadFile,
     component_name: str,
+    matrix_orientation_hint: MatrixOrientation | None = None,
 ) -> MotorMapSummary:
     if not file.filename or not file.filename.lower().endswith((".csv", ".xlsx")):
         raise HTTPException(
@@ -91,14 +99,25 @@ async def _parse_component_map(
         )
     content = await file.read()
     try:
-        summary = parse_motor_map_file(content, file.filename)
+        summary = parse_motor_map_file(
+            content,
+            file.filename,
+            matrix_orientation_hint,
+        )
+        component_replacements = {
+            "电机有效运行包络": f"{component_name}有效运行包络",
+        }
+        if component_name == "减速器":
+            component_replacements.update(
+                {
+                    "电机转速": "输出轴转速",
+                    "电机转矩": "输出轴转矩",
+                }
+            )
         return summary.model_copy(
             update={
                 "warnings": [
-                    warning.replace(
-                        "电机有效运行包络",
-                        f"{component_name}有效运行包络",
-                    )
+                    _replace_terms(warning, component_replacements)
                     for warning in summary.warnings
                 ]
             }
@@ -115,7 +134,11 @@ async def parse_controller_map(file: UploadFile = File(...)) -> MotorMapSummary:
 
 @router.post("/reducer-maps/parse", response_model=MotorMapSummary)
 async def parse_reducer_map(file: UploadFile = File(...)) -> MotorMapSummary:
-    return await _parse_component_map(file, "减速器")
+    return await _parse_component_map(
+        file,
+        "减速器",
+        matrix_orientation_hint="speed_vertical",
+    )
 
 
 @router.post("/motor-evaluations", response_model=MotorEvaluationResponse)

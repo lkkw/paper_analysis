@@ -1,12 +1,32 @@
 <script setup lang="ts">
 import {
   ActivityIcon,
+  Building2Icon,
   CpuIcon,
   GaugeIcon,
-  Layers3Icon,
   WaypointsIcon,
 } from '@lucide/vue'
 
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog'
+import { Separator } from '@/components/ui/separator'
 import {
   Sidebar,
   SidebarContent,
@@ -118,12 +138,95 @@ function selectStage(stage: AnalysisStage) {
 
     <SidebarFooter>
       <SidebarMenu>
-        <SidebarMenuItem>
-          <SidebarMenuButton as="div" tooltip="阶段 1 至 3A">
-            <Layers3Icon />
-            <span>离线分析 · 阶段 1 至 3A</span>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
+        <Dialog>
+          <SidebarMenuItem>
+            <DialogTrigger as-child>
+              <SidebarMenuButton tooltip="电驱系统研究所">
+                <Building2Icon />
+                <span>电驱系统研究所</span>
+              </SidebarMenuButton>
+            </DialogTrigger>
+          </SidebarMenuItem>
+
+          <DialogContent class="sm:max-w-3xl">
+            <DialogHeader>
+              <div class="flex flex-wrap items-center gap-2">
+                <DialogTitle>整车工况动力总成分析软件</DialogTitle>
+                <Badge variant="secondary">
+                  阶段 1 至 3A
+                </Badge>
+              </div>
+              <DialogDescription>
+                面向电驱系统方案研究，从整车时间—车速工况出发，逐步完成机械需求、
+                电机效率匹配与动力总成能量链评价。
+              </DialogDescription>
+            </DialogHeader>
+
+            <div class="grid gap-3 md:grid-cols-3">
+              <Card>
+                <CardHeader>
+                  <div class="flex items-center justify-between gap-3">
+                    <CardTitle>工况需求分析</CardTitle>
+                    <Badge variant="outline">阶段 1</Badge>
+                  </div>
+                  <CardDescription>
+                    上传时间—车速 CSV，结合整车与传动参数计算机械需求。
+                  </CardDescription>
+                </CardHeader>
+                <CardContent class="text-sm text-muted-foreground">
+                  输出轮边和电机转速、转矩、功率、机械能及关键运行点。
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <div class="flex items-center justify-between gap-3">
+                    <CardTitle>电机方案评价</CardTitle>
+                    <Badge variant="outline">阶段 2</Badge>
+                  </div>
+                  <CardDescription>
+                    支持 CSV/XLSX 电机效率 MAP，并叠加工况牵引运行点。
+                  </CardDescription>
+                </CardHeader>
+                <CardContent class="text-sm text-muted-foreground">
+                  输出等高线 MAP、覆盖率、能量加权效率及超出包络点。
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <div class="flex items-center justify-between gap-3">
+                    <CardTitle>动力总成评价</CardTitle>
+                    <Badge variant="outline">阶段 3A</Badge>
+                  </div>
+                  <CardDescription>
+                    联合减速器、电机和控制器效率，评价牵引能量链。
+                  </CardDescription>
+                </CardHeader>
+                <CardContent class="text-sm text-muted-foreground">
+                  输出综合效率、直流侧输入能量、部件损失及各 MAP 覆盖率。
+                </CardContent>
+              </Card>
+            </div>
+
+            <Separator />
+
+            <div class="flex flex-wrap gap-2">
+              <Badge variant="secondary">工况 CSV</Badge>
+              <Badge variant="secondary">效率 MAP CSV/XLSX</Badge>
+              <Badge variant="secondary">离线计算</Badge>
+              <Badge variant="outline">暂不含电池与续航</Badge>
+            </div>
+
+            <DialogFooter>
+              <DialogClose as-child>
+                <Button type="button">
+                  我知道了
+                </Button>
+              </DialogClose>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </SidebarMenu>
     </SidebarFooter>
     <SidebarRail />

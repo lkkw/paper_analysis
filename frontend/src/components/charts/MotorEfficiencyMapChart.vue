@@ -38,12 +38,14 @@ const props = defineProps<{
   points: MotorEvaluationPoint[]
 }>()
 
-type ClusterValue = [
+type OperatingPointValue = [
   motorSpeedRpm: number,
   motorTorqueNm: number,
-  sampleCount: number,
-  averageEfficiencyPct: number | null,
+  efficiencyPct: number | null,
   mechanicalEnergyKwh: number,
+  timeS: number,
+  vehicleSpeedKmh: number,
+  mechanicalPowerKw: number,
 ]
 
 type MapCellValue = [
@@ -65,15 +67,6 @@ type ContourLabel = [
   motorTorqueNm: number,
   efficiencyPct: number,
 ]
-
-interface PointCluster {
-  count: number
-  speedSum: number
-  torqueSum: number
-  efficiencySum: number
-  efficiencyCount: number
-  mechanicalEnergyKwh: number
-}
 
 interface GridPoint {
   speed: number
@@ -163,54 +156,25 @@ const mapCells = computed<MapCellValue[]>(() =>
   ),
 )
 
-function aggregatePoints(
+function mapOperatingPoints(
   points: MotorEvaluationPoint[],
   covered: boolean,
-): ClusterValue[] {
-  const clusters = new Map<string, PointCluster>()
-
-  for (const point of points) {
-    if (point.covered !== covered) continue
-    const speedBin = Math.round(point.motor_speed_rpm / 100)
-    const torqueBin = Math.round(point.motor_torque_nm / 2)
-    const key = `${speedBin}:${torqueBin}`
-    const cluster = clusters.get(key)
-
-    if (cluster) {
-      cluster.count += 1
-      cluster.speedSum += point.motor_speed_rpm
-      cluster.torqueSum += point.motor_torque_nm
-      cluster.mechanicalEnergyKwh += point.mechanical_energy_kwh
-      if (point.efficiency !== null) {
-        cluster.efficiencySum += point.efficiency
-        cluster.efficiencyCount += 1
-      }
-      continue
-    }
-
-    clusters.set(key, {
-      count: 1,
-      speedSum: point.motor_speed_rpm,
-      torqueSum: point.motor_torque_nm,
-      efficiencySum: point.efficiency ?? 0,
-      efficiencyCount: point.efficiency === null ? 0 : 1,
-      mechanicalEnergyKwh: point.mechanical_energy_kwh,
-    })
-  }
-
-  return [...clusters.values()].map((cluster) => [
-    cluster.speedSum / cluster.count,
-    cluster.torqueSum / cluster.count,
-    cluster.count,
-    cluster.efficiencyCount
-      ? cluster.efficiencySum / cluster.efficiencyCount * 100
-      : null,
-    cluster.mechanicalEnergyKwh,
-  ])
+): OperatingPointValue[] {
+  return points
+    .filter((point) => point.covered === covered)
+    .map((point) => [
+      point.motor_speed_rpm,
+      point.motor_torque_nm,
+      point.efficiency === null ? null : point.efficiency * 100,
+      point.mechanical_energy_kwh,
+      point.time_s,
+      point.speed_kmh,
+      point.mechanical_power_kw,
+    ])
 }
 
-const coveredPoints = computed(() => aggregatePoints(props.points, true))
-const uncoveredPoints = computed(() => aggregatePoints(props.points, false))
+const coveredPoints = computed(() => mapOperatingPoints(props.points, true))
+const uncoveredPoints = computed(() => mapOperatingPoints(props.points, false))
 
 const contourLevels = computed(() => {
   const minimum = props.motorMap.min_efficiency * 100
@@ -463,16 +427,18 @@ const option = computed<EChartsOption>(() => ({
       }
 
       const efficiencyText =
-        value[3] === null || value[3] === undefined
+        value[2] === null || value[2] === undefined
           ? '未覆盖'
-          : `${Number(value[3]).toFixed(1)}%`
+          : `${Number(value[2]).toFixed(1)}%`
       return [
         `<strong>${item.seriesName}</strong>`,
         `电机转速：${Number(value[0]).toFixed(1)} rpm`,
         `电机转矩：${Number(value[1]).toFixed(2)} N·m`,
-        `平均效率：${efficiencyText}`,
-        `合并采样：${Number(value[2])} 个`,
-        `牵引机械能：${Number(value[4]).toFixed(5)} kWh`,
+        `整车车速：${Number(value[5]).toFixed(1)} km/h`,
+        `机械功率：${Number(value[6]).toFixed(2)} kW`,
+        `插值效率：${efficiencyText}`,
+        `采样时间：${Number(value[4]).toFixed(0)} s`,
+        `牵引机械能：${Number(value[3]).toFixed(5)} kWh`,
       ].join('<br>')
     },
   },
@@ -601,13 +567,12 @@ const option = computed<EChartsOption>(() => ({
       name: '工况运行点',
       type: 'scatter',
       data: coveredPoints.value,
-      symbolSize: (value: ClusterValue) =>
-        Math.min(28, 7 + Math.sqrt(Number(value[2])) * 3),
+      symbolSize: 6,
       itemStyle: {
         color: '#1d4ed8',
         borderColor: '#ffffff',
-        borderWidth: 1.5,
-        opacity: 0.82,
+        borderWidth: 1,
+        opacity: 0.48,
       },
       emphasis: {
         scale: 1.3,
@@ -619,8 +584,7 @@ const option = computed<EChartsOption>(() => ({
       type: 'scatter',
       data: uncoveredPoints.value,
       symbol: 'diamond',
-      symbolSize: (value: ClusterValue) =>
-        Math.min(30, 9 + Math.sqrt(Number(value[2])) * 3),
+      symbolSize: 9,
       itemStyle: {
         color: '#dc2626',
         borderColor: '#ffffff',
