@@ -136,6 +136,42 @@ export interface MotorEvaluationResponse {
   out_of_map_points: OutOfMapPoint[]
 }
 
+export interface RatioOptimizationSettings {
+  min_ratio: number
+  max_ratio: number
+  ratio_step: number
+  min_energy_coverage_pct: number
+  max_motor_speed_rpm: number
+  max_motor_torque_nm: number
+}
+
+export interface RatioOptimizationCandidate {
+  rank: number | null
+  gear_ratio: number
+  feasible: boolean
+  violations: string[]
+  energy_coverage_pct: number
+  sample_coverage_pct: number
+  average_efficiency: number | null
+  covered_input_energy_kwh: number
+  high_efficiency_energy_share_pct: number
+  peak_motor_speed_rpm: number
+  peak_motor_torque_nm: number
+  peak_motor_power_kw: number
+}
+
+export interface RatioOptimizationResponse {
+  scope: string
+  baseline_ratio: number
+  recommended_ratio: number | null
+  candidate_count: number
+  feasible_candidate_count: number
+  max_motor_speed_rpm: number
+  max_motor_torque_nm: number
+  baseline: RatioOptimizationCandidate
+  candidates: RatioOptimizationCandidate[]
+}
+
 export interface ComponentCoverage {
   component: string
   source: string

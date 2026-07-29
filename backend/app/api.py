@@ -11,6 +11,7 @@ from app.core.motor_map import (
     parse_motor_map_file,
 )
 from app.core.powertrain import evaluate_powertrain
+from app.core.ratio_optimization import optimize_gear_ratio
 from app.models import (
     CyclePoint,
     CycleSummary,
@@ -21,6 +22,8 @@ from app.models import (
     MotorMapSummary,
     PowertrainEvaluationRequest,
     PowertrainEvaluationResponse,
+    RatioOptimizationRequest,
+    RatioOptimizationResponse,
 )
 
 
@@ -149,6 +152,16 @@ def run_motor_evaluation(
     payload: MotorEvaluationRequest,
 ) -> MotorEvaluationResponse:
     return evaluate_motor_map(payload.demand_points, payload.motor_map)
+
+
+@router.post(
+    "/ratio-optimizations",
+    response_model=RatioOptimizationResponse,
+)
+def run_ratio_optimization(
+    payload: RatioOptimizationRequest,
+) -> RatioOptimizationResponse:
+    return optimize_gear_ratio(payload)
 
 
 @router.post(

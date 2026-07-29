@@ -9,6 +9,8 @@ import type {
   MotorMapData,
   MotorMapSummary,
   PowertrainEvaluationResponse,
+  RatioOptimizationResponse,
+  RatioOptimizationSettings,
   VehicleParameters,
 } from '@/types/analysis'
 
@@ -98,6 +100,20 @@ export async function runMotorEvaluation(
   return await alova.Post<MotorEvaluationResponse>('/motor-evaluations', {
     demand_points: demandPoints,
     motor_map: motorMap,
+  })
+}
+
+export async function runRatioOptimization(
+  cyclePoints: CycleSummary['points'],
+  vehicle: VehicleParameters,
+  motorMap: MotorMapData,
+  settings: RatioOptimizationSettings,
+): Promise<RatioOptimizationResponse> {
+  return await alova.Post<RatioOptimizationResponse>('/ratio-optimizations', {
+    cycle_points: cyclePoints,
+    vehicle,
+    motor_map: motorMap,
+    ...settings,
   })
 }
 

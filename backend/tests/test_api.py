@@ -537,3 +537,130 @@ def test_powertrain_reports_component_specific_map_gap() -> None:
     reducer_coverage = result["component_coverage"][0]
     assert reducer_coverage["source"] == "效率 MAP"
     assert reducer_coverage["energy_coverage_pct"] == 100
+
+
+def _ratio_optimization_payload() -> dict[str, object]:
+    return {
+        "cycle_points": [
+            {"time_s": 0, "speed_kmh": 20},
+            {"time_s": 1, "speed_kmh": 20},
+            {"time_s": 2, "speed_kmh": 20},
+        ],
+        "vehicle": {
+            "mass_kg": 930,
+            "frontal_area_m2": 2.162,
+            "drag_coefficient": 0.385,
+            "rolling_resistance_coefficient": 0.0075,
+            "wheel_radius_m": 0.247,
+            "gear_ratio": 4,
+            "reducer_efficiency": 0.97,
+            "road_grade_pct": 0,
+            "rotating_mass_factor": 1.05,
+            "air_density_kg_m3": 1.225,
+        },
+        "motor_map": {
+            "speed_axis_rpm": [0, 800, 1100, 1600],
+            "torque_axis_nm": [0, 10],
+            "efficiency_grid": [
+                [0.7, 0.85, 0.95, 0.75],
+                [0.7, 0.85, 0.95, 0.75],
+            ],
+        },
+        "min_ratio": 4,
+        "max_ratio": 6,
+        "ratio_step": 1,
+        "min_energy_coverage_pct": 100,
+        "max_motor_speed_rpm": 1600,
+        "max_motor_torque_nm": 10,
+    }
+
+
+def test_optimize_ratio_ranks_feasible_candidates_by_input_energy() -> None:
+    response = client.post(
+        "/api/ratio-optimizations",
+        json=_ratio_optimization_payload(),
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["candidate_count"] == 3
+    assert result["feasible_candidate_count"] == 3
+    assert result["recommended_ratio"] == 5
+    assert result["candidates"][0]["rank"] == 1
+    assert result["candidates"][0]["gear_ratio"] == 5
+    assert result["candidates"][0]["energy_coverage_pct"] == 100
+    assert (
+        result["candidates"][0]["covered_input_energy_kwh"]
+        < result["baseline"]["covered_input_energy_kwh"]
+    )
+
+
+def test_optimize_ratio_filters_motor_speed_constraint() -> None:
+    payload = _ratio_optimization_payload()
+    payload["max_motor_speed_rpm"] = 900
+    response = client.post("/api/ratio-optimizations", json=payload)
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["recommended_ratio"] == 4
+    assert result["feasible_candidate_count"] == 1
+    rejected = [
+        candidate
+        for candidate in result["candidates"]
+        if candidate["gear_ratio"] == 5
+    ][0]
+    assert not rejected["feasible"]
+    assert any("峰值转速" in violation for violation in rejected["violations"])
+
+
+def test_optimize_ratio_prioritizes_coverage_before_partial_input_energy() -> None:
+    payload = _ratio_optimization_payload()
+    payload.update(
+        {
+            "cycle_points": [
+                {"time_s": 0, "speed_kmh": 10},
+                {"time_s": 1, "speed_kmh": 10},
+                {"time_s": 11, "speed_kmh": 20},
+                {"time_s": 12, "speed_kmh": 20},
+            ],
+            "motor_map": {
+                "speed_axis_rpm": [0, 800, 1100],
+                "torque_axis_nm": [0, 100],
+                "efficiency_grid": [
+                    [0.7, 0.85, 0.95],
+                    [0.7, 0.85, 0.95],
+                ],
+            },
+            "min_energy_coverage_pct": 0,
+            "max_motor_speed_rpm": 2000,
+            "max_motor_torque_nm": 100,
+        }
+    )
+    response = client.post("/api/ratio-optimizations", json=payload)
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["recommended_ratio"] == 5
+    partial_candidate = [
+        candidate
+        for candidate in result["candidates"]
+        if candidate["gear_ratio"] == 6
+    ][0]
+    assert partial_candidate["feasible"]
+    assert partial_candidate["energy_coverage_pct"] < 100
+    assert partial_candidate["rank"] == 3
+
+
+def test_optimize_ratio_rejects_more_than_201_candidates() -> None:
+    payload = _ratio_optimization_payload()
+    payload.update(
+        {
+            "min_ratio": 1,
+            "max_ratio": 5,
+            "ratio_step": 0.01,
+        }
+    )
+    response = client.post("/api/ratio-optimizations", json=payload)
+
+    assert response.status_code == 422
+    assert "不能超过 201 个" in response.text

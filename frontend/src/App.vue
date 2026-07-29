@@ -27,6 +27,7 @@ import CycleDemandChart from '@/components/charts/CycleDemandChart.vue'
 import MotorEfficiencyMapChart from '@/components/charts/MotorEfficiencyMapChart.vue'
 import MotorPointChart from '@/components/charts/MotorPointChart.vue'
 import PowertrainLossChart from '@/components/charts/PowertrainLossChart.vue'
+import RatioOptimizationView from '@/components/RatioOptimizationView.vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -114,25 +115,34 @@ const vehicle = reactive<VehicleParameters>({
   air_density_kg_m3: 1.225,
 })
 
-const currentStageMeta = computed(() =>
-  activeStage.value === 'demand'
-    ? {
-        eyebrow: '阶段 1',
-        title: '工况需求分析',
-        description: '从时间—车速工况推导轮边与电机机械需求',
-      }
-    : activeStage.value === 'motor'
-      ? {
-        eyebrow: '阶段 2',
-        title: '电机方案评价',
-        description: '将牵引运行点叠加到效率 MAP 并评价匹配程度',
-        }
-      : {
-          eyebrow: '阶段 3A',
-          title: '动力总成评价',
-          description: '联合减速器、电机与控制器效率，拆解直流侧能量和损失',
-        },
-)
+const currentStageMeta = computed(() => {
+  if (activeStage.value === 'demand') {
+    return {
+      eyebrow: '阶段 1',
+      title: '工况需求分析',
+      description: '从时间—车速工况推导轮边与电机机械需求',
+    }
+  }
+  if (activeStage.value === 'motor') {
+    return {
+      eyebrow: '阶段 2',
+      title: '电机方案评价',
+      description: '将牵引运行点叠加到效率 MAP 并评价匹配程度',
+    }
+  }
+  if (activeStage.value === 'ratio') {
+    return {
+      eyebrow: '固定 MAP',
+      title: '减速比寻优',
+      description: '扫描候选减速比，按输入能量与性能约束排名',
+    }
+  }
+  return {
+    eyebrow: '阶段 3A',
+    title: '动力总成评价',
+    description: '联合减速器、电机与控制器效率，拆解直流侧能量和损失',
+  }
+})
 
 const summaryCards = computed(() => {
   if (!result.value) return []
@@ -420,6 +430,11 @@ async function evaluatePowertrain() {
   } finally {
     powertrainEvaluating.value = false
   }
+}
+
+function applyOptimizedRatio(ratio: number) {
+  vehicle.gear_ratio = ratio
+  activeStage.value = 'demand'
 }
 
 watch(powertrainReducerEfficiency, () => {
@@ -929,7 +944,7 @@ watch(
           </section>
         </section>
 
-        <section v-else class="flex flex-col gap-6">
+        <section v-else-if="activeStage === 'powertrain'" class="flex flex-col gap-6">
           <Alert>
             <WaypointsIcon />
             <AlertTitle>第三阶段 A 计算边界</AlertTitle>
@@ -1320,6 +1335,15 @@ watch(
             </div>
           </section>
         </section>
+
+        <RatioOptimizationView
+          v-show="activeStage === 'ratio'"
+          :cycle="cycle"
+          :vehicle="vehicle"
+          :motor-map="motorMap"
+          @apply-ratio="applyOptimizedRatio"
+          @go-to-stage="activeStage = $event"
+        />
       </div>
     </SidebarInset>
   </SidebarProvider>

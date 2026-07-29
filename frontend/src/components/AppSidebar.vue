@@ -4,6 +4,7 @@ import {
   Building2Icon,
   CpuIcon,
   GaugeIcon,
+  SearchIcon,
   WaypointsIcon,
 } from '@lucide/vue'
 
@@ -42,7 +43,7 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar'
 
-export type AnalysisStage = 'demand' | 'motor' | 'powertrain'
+export type AnalysisStage = 'demand' | 'motor' | 'ratio' | 'powertrain'
 
 defineProps<{
   activeStage: AnalysisStage
@@ -109,6 +110,18 @@ function selectStage(stage: AnalysisStage) {
 
             <SidebarMenuItem>
               <SidebarMenuButton
+                tooltip="减速比寻优"
+                :is-active="activeStage === 'ratio'"
+                :aria-current="activeStage === 'ratio' ? 'page' : undefined"
+                @click="selectStage('ratio')"
+              >
+                <SearchIcon />
+                <span>减速比寻优</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+
+            <SidebarMenuItem>
+              <SidebarMenuButton
                 tooltip="动力总成评价"
                 :is-active="activeStage === 'powertrain'"
                 :aria-current="activeStage === 'powertrain' ? 'page' : undefined"
@@ -140,7 +153,7 @@ function selectStage(stage: AnalysisStage) {
               <div class="flex flex-wrap items-center gap-2">
                 <DialogTitle>整车工况动力总成分析软件</DialogTitle>
                 <Badge variant="secondary">
-                  阶段 1 至 3A
+                  阶段 1 至 3A + 寻优
                 </Badge>
               </div>
               <DialogDescription>
@@ -149,7 +162,7 @@ function selectStage(stage: AnalysisStage) {
               </DialogDescription>
             </DialogHeader>
 
-            <div class="grid gap-3 md:grid-cols-3">
+            <div class="grid gap-3 md:grid-cols-2">
               <Card>
                 <CardHeader>
                   <div class="flex items-center justify-between gap-3">
@@ -192,6 +205,21 @@ function selectStage(stage: AnalysisStage) {
                 </CardHeader>
                 <CardContent class="text-sm text-muted-foreground">
                   输出综合效率、直流侧输入能量、部件损失及各 MAP 覆盖率。
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <div class="flex items-center justify-between gap-3">
+                    <CardTitle>减速比寻优</CardTitle>
+                    <Badge variant="outline">固定 MAP</Badge>
+                  </div>
+                  <CardDescription>
+                    固定工况、整车参数和电机 MAP，批量扫描候选减速比。
+                  </CardDescription>
+                </CardHeader>
+                <CardContent class="text-sm text-muted-foreground">
+                  优先保证 MAP 能量覆盖率，再比较输入能量、峰值转速和峰值转矩约束。
                 </CardContent>
               </Card>
             </div>

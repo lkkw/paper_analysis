@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+
 from pydantic import BaseModel, Field, model_validator
 
 
@@ -189,6 +191,63 @@ class MotorEvaluationResponse(BaseModel):
     summary: MotorEvaluationSummary
     points: list[MotorEvaluationPoint]
     out_of_map_points: list[OutOfMapPoint]
+
+
+class RatioOptimizationRequest(BaseModel):
+    cycle_points: list[CyclePoint] = Field(min_length=2, max_length=10_000)
+    vehicle: VehicleParameters
+    motor_map: MotorMapData
+    min_ratio: float = Field(default=5, gt=0, le=100)
+    max_ratio: float = Field(default=12, gt=0, le=100)
+    ratio_step: float = Field(default=0.1, gt=0, le=10)
+    min_energy_coverage_pct: float = Field(default=100, ge=0, le=100)
+    max_motor_speed_rpm: float | None = Field(default=None, gt=0, le=200_000)
+    max_motor_torque_nm: float | None = Field(default=None, gt=0, le=100_000)
+
+    @model_validator(mode="after")
+    def validate_scan(self) -> "RatioOptimizationRequest":
+        previous_time = -1.0
+        for point in self.cycle_points:
+            if point.time_s <= previous_time:
+                raise ValueError("工况时间必须严格递增。")
+            previous_time = point.time_s
+
+        if self.max_ratio < self.min_ratio:
+            raise ValueError("最大减速比不能小于最小减速比。")
+        candidate_count = (
+            math.floor((self.max_ratio - self.min_ratio) / self.ratio_step + 1e-9)
+            + 1
+        )
+        if candidate_count > 201:
+            raise ValueError("减速比候选数量不能超过 201 个，请增大步长或缩小范围。")
+        return self
+
+
+class RatioOptimizationCandidate(BaseModel):
+    rank: int | None
+    gear_ratio: float
+    feasible: bool
+    violations: list[str]
+    energy_coverage_pct: float
+    sample_coverage_pct: float
+    average_efficiency: float | None
+    covered_input_energy_kwh: float
+    high_efficiency_energy_share_pct: float
+    peak_motor_speed_rpm: float
+    peak_motor_torque_nm: float
+    peak_motor_power_kw: float
+
+
+class RatioOptimizationResponse(BaseModel):
+    scope: str
+    baseline_ratio: float
+    recommended_ratio: float | None
+    candidate_count: int
+    feasible_candidate_count: int
+    max_motor_speed_rpm: float
+    max_motor_torque_nm: float
+    baseline: RatioOptimizationCandidate
+    candidates: list[RatioOptimizationCandidate]
 
 
 class PowertrainEvaluationRequest(BaseModel):
