@@ -209,8 +209,8 @@ watch(
       </AlertDescription>
     </Alert>
 
-    <div class="grid gap-6 xl:grid-cols-[0.85fr_1.15fr]">
-      <Card class="flex flex-col">
+    <div class="grid items-start gap-6 xl:grid-cols-[0.85fr_1.15fr]">
+      <Card>
         <CardHeader>
           <CardTitle class="flex items-center gap-2">
             <SlidersHorizontalIcon />
@@ -220,7 +220,7 @@ watch(
             最多扫描 201 个候选值。转速和转矩约束默认取当前 MAP 坐标上限。
           </CardDescription>
         </CardHeader>
-        <CardContent class="flex-1">
+        <CardContent>
           <FieldGroup class="grid gap-4 sm:grid-cols-2">
             <Field :data-invalid="settingsError ? true : undefined">
               <FieldLabel for="ratio-min">最小减速比</FieldLabel>
@@ -306,14 +306,14 @@ watch(
         </CardFooter>
       </Card>
 
-      <Card class="flex flex-col">
+      <Card>
         <CardHeader>
           <CardTitle>当前固定条件</CardTitle>
           <CardDescription>
             扫描期间除减速比外，其余整车参数、工况和 MAP 均保持不变。
           </CardDescription>
         </CardHeader>
-        <CardContent class="flex flex-1 flex-col gap-4">
+        <CardContent class="flex flex-col gap-4">
           <div class="flex items-start justify-between gap-4 rounded-lg border p-4">
             <div class="flex flex-col gap-1">
               <p class="font-medium">工况文件</p>

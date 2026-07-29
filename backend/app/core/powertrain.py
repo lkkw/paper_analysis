@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 
-from app.core.motor_map import interpolate_efficiency
+from app.core.motor_map import efficiency_map_miss_reason, interpolate_efficiency
 from app.models import (
     ComponentCoverage,
     DemandPoint,
@@ -28,32 +27,24 @@ def _reducer_operating_point(
     gear_ratio: float,
     constant_efficiency: float,
     reducer_map: MotorMapData | None,
-) -> tuple[float | None, float]:
+) -> tuple[float | None, float, float, float]:
+    output_speed_rpm = point.motor_speed_rpm / gear_ratio
+    output_torque_nm = max(point.wheel_torque_nm, 0.0)
+
     if reducer_map is None:
         torque_nm = point.wheel_torque_nm / (gear_ratio * constant_efficiency)
-        return constant_efficiency, torque_nm
+        return constant_efficiency, torque_nm, output_speed_rpm, output_torque_nm
 
-    torque_nm = max(point.motor_torque_nm, 0.0)
-    efficiency: float | None = None
-    for _ in range(4):
-        efficiency = interpolate_efficiency(
-            reducer_map,
-            point.motor_speed_rpm,
-            torque_nm,
-        )
-        if efficiency is None:
-            return None, torque_nm
-        next_torque_nm = point.wheel_torque_nm / (gear_ratio * efficiency)
-        if math.isclose(next_torque_nm, torque_nm, rel_tol=1e-6, abs_tol=1e-6):
-            torque_nm = next_torque_nm
-            break
-        torque_nm = next_torque_nm
     efficiency = interpolate_efficiency(
         reducer_map,
-        point.motor_speed_rpm,
-        torque_nm,
+        output_speed_rpm,
+        output_torque_nm,
     )
-    return efficiency, torque_nm
+    if efficiency is None:
+        return None, point.motor_torque_nm, output_speed_rpm, output_torque_nm
+
+    torque_nm = point.wheel_torque_nm / (gear_ratio * efficiency)
+    return efficiency, torque_nm, output_speed_rpm, output_torque_nm
 
 
 def _coverage_result(
@@ -122,7 +113,12 @@ def evaluate_powertrain(
         )
         total_wheel_energy_kwh += wheel_energy_kwh
 
-        reducer_eta, resolved_motor_torque_nm = _reducer_operating_point(
+        (
+            reducer_eta,
+            resolved_motor_torque_nm,
+            reducer_output_speed_rpm,
+            reducer_output_torque_nm,
+        ) = _reducer_operating_point(
             point,
             gear_ratio,
             reducer_efficiency,
@@ -155,12 +151,34 @@ def evaluate_powertrain(
             controller_coverage.covered_energy_kwh += wheel_energy_kwh
 
         missing_components: list[str] = []
+        missing_reasons: list[str] = []
         if reducer_eta is None:
             missing_components.append("减速器")
+            assert reducer_map is not None
+            reason = efficiency_map_miss_reason(
+                reducer_map,
+                reducer_output_speed_rpm,
+                reducer_output_torque_nm,
+                speed_label="输出轴转速",
+                torque_label="输出轴转矩",
+            )
+            missing_reasons.append(f"减速器：{reason}")
         if motor_eta is None:
             missing_components.append("电机")
+            reason = efficiency_map_miss_reason(
+                motor_map,
+                point.motor_speed_rpm,
+                evaluation_torque_nm,
+            )
+            missing_reasons.append(f"电机：{reason}")
         if controller_eta is None:
             missing_components.append("控制器")
+            reason = efficiency_map_miss_reason(
+                controller_map,
+                point.motor_speed_rpm,
+                evaluation_torque_nm,
+            )
+            missing_reasons.append(f"控制器：{reason}")
 
         combined_efficiency: float | None = None
         dc_input_power_kw: float | None = None
@@ -191,10 +209,7 @@ def evaluate_powertrain(
                 point_dc_input_energy_kwh - motor_electrical_energy_kwh
             )
         else:
-            reason = "；".join(
-                f"{component}效率 MAP 未覆盖该运行点"
-                for component in missing_components
-            )
+            reason = "；".join(missing_reasons)
             out_of_map_points.append(
                 PowertrainOutOfMapPoint(
                     time_s=point.time_s,

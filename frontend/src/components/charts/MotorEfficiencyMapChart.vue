@@ -451,7 +451,9 @@ const option = computed<EChartsOption>(() => ({
     calculable: true,
     orient: 'vertical',
     right: 4,
-    top: 82,
+    top: 'middle',
+    itemHeight: 320,
+    itemWidth: 16,
     precision: 1,
     formatter: (value) => `${Number(value).toFixed(0)}%`,
     inRange: {

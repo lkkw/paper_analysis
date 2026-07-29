@@ -508,6 +508,88 @@ def test_powertrain_evaluation_with_constant_reducer_efficiency() -> None:
     )
 
 
+def test_powertrain_reducer_map_uses_output_shaft_coordinates() -> None:
+    demand_points = [
+        {
+            "time_s": time_s,
+            "speed_kmh": 20,
+            "acceleration_mps2": 0,
+            "drive_force_n": 200,
+            "wheel_torque_nm": 60,
+            "wheel_power_kw": 4,
+            "motor_speed_rpm": 600,
+            "motor_torque_nm": 10,
+            "motor_power_kw": 4,
+            "interval_energy_kwh": 0.001,
+        }
+        for time_s in (0, 1)
+    ]
+    response = client.post(
+        "/api/powertrain-evaluations",
+        json={
+            "demand_points": demand_points,
+            "motor_map": _constant_efficiency_map(0.9),
+            "controller_map": _constant_efficiency_map(0.95),
+            "gear_ratio": 6,
+            "baseline_reducer_efficiency": 0.97,
+            "reducer_efficiency": 0.97,
+            "reducer_map": {
+                "speed_axis_rpm": [0, 100],
+                "torque_axis_nm": [0, 60],
+                "efficiency_grid": [[0.98, 0.98], [0.98, 0.98]],
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["summary"]["energy_coverage_pct"] == 100
+    assert result["points"][0]["reducer_efficiency"] == 0.98
+    assert abs(result["points"][0]["motor_torque_nm"] - 60 / (6 * 0.98)) < 1e-6
+
+
+def test_powertrain_reducer_map_reports_output_shaft_range_gap() -> None:
+    demand_points = [
+        {
+            "time_s": time_s,
+            "speed_kmh": 20,
+            "acceleration_mps2": 0,
+            "drive_force_n": 200,
+            "wheel_torque_nm": 60,
+            "wheel_power_kw": 4,
+            "motor_speed_rpm": 600,
+            "motor_torque_nm": 10,
+            "motor_power_kw": 4,
+            "interval_energy_kwh": 0.001,
+        }
+        for time_s in (0, 1)
+    ]
+    response = client.post(
+        "/api/powertrain-evaluations",
+        json={
+            "demand_points": demand_points,
+            "motor_map": _constant_efficiency_map(0.9),
+            "controller_map": _constant_efficiency_map(0.95),
+            "gear_ratio": 6,
+            "baseline_reducer_efficiency": 0.97,
+            "reducer_efficiency": 0.97,
+            "reducer_map": {
+                "speed_axis_rpm": [0, 50],
+                "torque_axis_nm": [0, 100],
+                "efficiency_grid": [[0.98, 0.98], [0.98, 0.98]],
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["summary"]["energy_coverage_pct"] == 0
+    assert (
+        "减速器：输出轴转速 100.0 rpm 超过 MAP 上限 50.0 rpm"
+        in result["out_of_map_points"][0]["reason"]
+    )
+
+
 def test_powertrain_reports_component_specific_map_gap() -> None:
     response = client.post(
         "/api/powertrain-evaluations",
@@ -522,7 +604,11 @@ def test_powertrain_reports_component_specific_map_gap() -> None:
             "gear_ratio": 6.736,
             "baseline_reducer_efficiency": 0.97,
             "reducer_efficiency": 0.97,
-            "reducer_map": _constant_efficiency_map(0.98),
+            "reducer_map": {
+                "speed_axis_rpm": [0, 10_000],
+                "torque_axis_nm": [0, 5_000],
+                "efficiency_grid": [[0.98, 0.98], [0.98, 0.98]],
+            },
         },
     )
 

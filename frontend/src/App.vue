@@ -27,6 +27,7 @@ import CycleDemandChart from '@/components/charts/CycleDemandChart.vue'
 import MotorEfficiencyMapChart from '@/components/charts/MotorEfficiencyMapChart.vue'
 import MotorPointChart from '@/components/charts/MotorPointChart.vue'
 import PowertrainLossChart from '@/components/charts/PowertrainLossChart.vue'
+import ProcessingNotices from '@/components/ProcessingNotices.vue'
 import RatioOptimizationView from '@/components/RatioOptimizationView.vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -246,6 +247,26 @@ const validPowertrainReducerEfficiency = computed(
     && powertrainReducerEfficiency.value <= 1,
 )
 
+function mapCoverageRange(component: string, source: string): string {
+  if (source === '常数效率') {
+    return '全部牵引点（不受 MAP 包络限制）'
+  }
+
+  const map = component === '减速器'
+    ? reducerMap.value
+    : component === '电机'
+      ? motorMap.value
+      : controllerMap.value
+  if (!map) return '—'
+
+  const coordinateSystem = component === '减速器' ? '输出轴' : '电机侧'
+  const minSpeed = map.speed_axis_rpm[0]
+  const maxSpeed = map.speed_axis_rpm.at(-1)
+  const minTorque = map.torque_axis_nm[0]
+  const maxTorque = map.torque_axis_nm.at(-1)
+  return `${coordinateSystem}：${minSpeed?.toFixed(0)}～${maxSpeed?.toFixed(0)} rpm；${minTorque?.toFixed(1)}～${maxTorque?.toFixed(1)} N·m`
+}
+
 function readableError(error: unknown): string {
   return error instanceof Error ? error.message : '操作失败，请检查后端服务。'
 }
@@ -458,7 +479,7 @@ watch(
     />
 
     <SidebarInset class="min-w-0 bg-muted/30">
-      <header class="sticky top-0 flex h-16 shrink-0 items-center gap-3 border-b bg-background px-4">
+      <header class="sticky top-0 z-10 flex h-16 shrink-0 items-center gap-3 border-b bg-background px-4">
         <SidebarTrigger />
         <Separator orientation="vertical" class="h-5" />
         <div class="flex min-w-0 flex-1 items-center justify-between gap-4">
@@ -486,8 +507,8 @@ watch(
             </AlertDescription>
           </Alert>
 
-          <div class="grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">
-            <Card class="flex flex-col">
+          <div class="grid items-start gap-6 lg:grid-cols-[0.9fr_1.1fr]">
+            <Card>
               <CardHeader>
                 <CardTitle class="flex items-center gap-2">
                   <FileSpreadsheetIcon />
@@ -497,7 +518,7 @@ watch(
                   支持英文或中文时间—车速表头，系统会自动识别字段和常见单位。
                 </CardDescription>
               </CardHeader>
-              <CardContent class="flex flex-1 flex-col gap-5">
+              <CardContent class="flex flex-col gap-5">
                 <FieldGroup>
                   <Field>
                     <FieldLabel for="cycle-file">工况 CSV/XLSX 文件</FieldLabel>
@@ -529,15 +550,14 @@ watch(
                   </AlertDescription>
                 </Alert>
 
-                <Alert v-for="warning in cycle?.warnings ?? []" :key="warning">
-                  <AlertTriangleIcon />
-                  <AlertTitle>数据处理提示</AlertTitle>
-                  <AlertDescription>{{ warning }}</AlertDescription>
-                </Alert>
+                <ProcessingNotices
+                  :notices="cycle?.warnings ?? []"
+                  title="工况数据处理提示"
+                />
               </CardContent>
             </Card>
 
-            <Card class="flex flex-col">
+            <Card>
               <CardHeader>
                 <CardTitle class="flex items-center gap-2">
                   <CalculatorIcon />
@@ -547,7 +567,7 @@ watch(
                   默认值取自论文示例车型，可按当前车型修改。
                 </CardDescription>
               </CardHeader>
-              <CardContent class="flex-1">
+              <CardContent>
                 <FieldGroup class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   <Field>
                     <FieldLabel for="mass">整车质量 (kg)</FieldLabel>
@@ -708,8 +728,8 @@ watch(
             </AlertDescription>
           </Alert>
 
-          <div class="grid gap-6 lg:grid-cols-2">
-            <Card class="flex flex-col">
+          <div class="grid items-start gap-6 lg:grid-cols-2">
+            <Card>
               <CardHeader>
                 <CardTitle class="flex items-center gap-2">
                   <MapIcon />
@@ -719,7 +739,7 @@ watch(
                   支持三列长表和二维矩阵 MAP；矩阵中的空白单元格会作为有效运行包络外区域。
                 </CardDescription>
               </CardHeader>
-              <CardContent class="flex flex-1 flex-col gap-5">
+              <CardContent class="flex flex-col gap-5">
                 <FieldGroup>
                   <Field>
                     <FieldLabel for="motor-map-file">电机效率 MAP 文件</FieldLabel>
@@ -753,15 +773,14 @@ watch(
                   </AlertDescription>
                 </Alert>
 
-                <Alert v-for="warning in motorMap?.warnings ?? []" :key="warning">
-                  <AlertTriangleIcon />
-                  <AlertTitle>MAP 数据处理提示</AlertTitle>
-                  <AlertDescription>{{ warning }}</AlertDescription>
-                </Alert>
+                <ProcessingNotices
+                  :notices="motorMap?.warnings ?? []"
+                  title="MAP 数据处理提示"
+                />
               </CardContent>
             </Card>
 
-            <Card class="flex flex-col">
+            <Card>
               <CardHeader>
                 <CardTitle class="flex items-center gap-2">
                   <CpuIcon />
@@ -771,7 +790,7 @@ watch(
                   评价使用当前第一阶段结果和当前已上传的效率 MAP。
                 </CardDescription>
               </CardHeader>
-              <CardContent class="flex flex-1 flex-col gap-4">
+              <CardContent class="flex flex-col gap-4">
                 <div class="flex items-start justify-between gap-4 rounded-lg border p-4">
                   <div class="flex flex-col gap-1">
                     <p class="font-medium">工况需求结果</p>
@@ -954,8 +973,8 @@ watch(
             </AlertDescription>
           </Alert>
 
-          <div class="grid gap-6 lg:grid-cols-2">
-            <Card class="flex flex-col">
+          <div class="grid items-start gap-6 lg:grid-cols-2">
+            <Card>
               <CardHeader>
                 <CardTitle class="flex items-center gap-2">
                   <ZapIcon />
@@ -965,7 +984,7 @@ watch(
                   控制器 MAP 必需；减速器可使用常数效率，也可上传 MAP 覆盖常数设置。
                 </CardDescription>
               </CardHeader>
-              <CardContent class="flex flex-1 flex-col gap-5">
+              <CardContent class="flex flex-col gap-5">
                 <FieldGroup>
                   <Field>
                     <FieldLabel for="controller-map-file">控制器效率 MAP</FieldLabel>
@@ -1000,11 +1019,10 @@ watch(
                   </AlertDescription>
                 </Alert>
 
-                <Alert v-for="warning in controllerMap?.warnings ?? []" :key="`controller-${warning}`">
-                  <AlertTriangleIcon />
-                  <AlertTitle>控制器 MAP 处理提示</AlertTitle>
-                  <AlertDescription>{{ warning }}</AlertDescription>
-                </Alert>
+                <ProcessingNotices
+                  :notices="controllerMap?.warnings ?? []"
+                  title="控制器 MAP 处理提示"
+                />
 
                 <Separator />
 
@@ -1028,7 +1046,7 @@ watch(
 
                   <Field>
                     <FieldLabel for="reducer-map-file">
-                      减速器效率 MAP（可选）
+                      减速器效率 MAP（输出轴坐标，可选）
                     </FieldLabel>
                     <Input
                       :key="reducerInputKey"
@@ -1038,7 +1056,7 @@ watch(
                       @change="onReducerMapFileChange"
                     />
                     <FieldDescription>
-                      坐标使用电机侧转速和电机侧转矩；上传后优先使用 MAP。
+                      转速轴使用减速器输出轴转速，转矩轴使用输出轴转矩；上传后优先使用 MAP。
                     </FieldDescription>
                   </Field>
                 </FieldGroup>
@@ -1067,13 +1085,18 @@ watch(
                   <CheckCircle2Icon />
                   <AlertTitle>{{ reducerMap.file_name }}</AlertTitle>
                   <AlertDescription>
-                    本次评价将使用减速器效率 MAP，不使用上方常数效率。
+                    本次评价将使用输出轴坐标插值：转速
+                    {{ reducerMap.speed_axis_rpm[0]?.toFixed(0) }}～
+                    {{ reducerMap.speed_axis_rpm.at(-1)?.toFixed(0) }} rpm，转矩
+                    {{ reducerMap.torque_axis_nm[0]?.toFixed(1) }}～
+                    {{ reducerMap.torque_axis_nm.at(-1)?.toFixed(1) }} N·m；
+                    不使用上方常数效率。
                   </AlertDescription>
                 </Alert>
               </CardContent>
             </Card>
 
-            <Card class="flex flex-col">
+            <Card>
               <CardHeader>
                 <CardTitle class="flex items-center gap-2">
                   <WaypointsIcon />
@@ -1083,7 +1106,7 @@ watch(
                   三项输入齐备即可评价；第二阶段结果不作为第三阶段的前置条件。
                 </CardDescription>
               </CardHeader>
-              <CardContent class="flex flex-1 flex-col gap-4">
+              <CardContent class="flex flex-col gap-4">
                 <div class="flex items-start justify-between gap-4 rounded-lg border p-4">
                   <div class="flex flex-col gap-1">
                     <p class="font-medium">工况机械需求</p>
@@ -1224,7 +1247,8 @@ watch(
                 <AlertTitle>部件 MAP 未覆盖全部牵引需求</AlertTitle>
                 <AlertDescription>
                   只有 {{ powertrainEvaluation.summary.energy_coverage_pct.toFixed(1) }}% 的轮边机械能
-                  同时被三部分覆盖，当前直流侧输入能量不是完整工况电耗。
+                  同时被三部分覆盖；未覆盖点不会计入直流侧输入能量。
+                  请结合下方 MAP 范围和超界原因检查数据包络。
                 </AlertDescription>
               </Alert>
               <Alert v-else>
@@ -1235,7 +1259,7 @@ watch(
                 </AlertDescription>
               </Alert>
 
-              <div class="grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
+              <div class="grid gap-6 xl:grid-cols-[0.75fr_1.25fr]">
                 <Card>
                   <CardHeader>
                     <CardTitle>部件能量损失</CardTitle>
@@ -1256,14 +1280,15 @@ watch(
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
-                    <Table>
+                    <Table class="table-fixed">
                       <TableHeader>
                         <TableRow>
-                          <TableHead>部件</TableHead>
-                          <TableHead>效率来源</TableHead>
-                          <TableHead>已覆盖采样</TableHead>
-                          <TableHead>运行点覆盖率</TableHead>
-                          <TableHead class="text-right">机械能覆盖率</TableHead>
+                          <TableHead class="w-[9%] whitespace-normal">部件</TableHead>
+                          <TableHead class="w-[13%] whitespace-normal">效率来源</TableHead>
+                          <TableHead class="w-[12%] whitespace-normal">覆盖采样</TableHead>
+                          <TableHead class="w-[13%] whitespace-normal">点覆盖率</TableHead>
+                          <TableHead class="w-[38%] whitespace-normal">坐标与 MAP 范围</TableHead>
+                          <TableHead class="w-[15%] whitespace-normal text-right">能量覆盖率</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -1275,7 +1300,10 @@ watch(
                           <TableCell>{{ item.source }}</TableCell>
                           <TableCell>{{ item.covered_sample_count }}</TableCell>
                           <TableCell>{{ item.sample_coverage_pct.toFixed(1) }}%</TableCell>
-                          <TableCell class="text-right">
+                          <TableCell class="break-words whitespace-normal text-muted-foreground">
+                            {{ mapCoverageRange(item.component, item.source) }}
+                          </TableCell>
+                          <TableCell class="whitespace-normal text-right">
                             {{ item.energy_coverage_pct.toFixed(1) }}%
                           </TableCell>
                         </TableRow>

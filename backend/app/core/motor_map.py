@@ -483,6 +483,49 @@ def interpolate_efficiency(
     return lower_value + (upper_value - lower_value) * torque_ratio
 
 
+def efficiency_map_miss_reason(
+    efficiency_map: MotorMapData,
+    speed_rpm: float,
+    torque_nm: float,
+    *,
+    speed_label: str = "电机转速",
+    torque_label: str = "电机转矩",
+) -> str | None:
+    if interpolate_efficiency(efficiency_map, speed_rpm, torque_nm) is not None:
+        return None
+
+    reasons: list[str] = []
+    min_speed = efficiency_map.speed_axis_rpm[0]
+    max_speed = efficiency_map.speed_axis_rpm[-1]
+    min_torque = efficiency_map.torque_axis_nm[0]
+    max_torque = efficiency_map.torque_axis_nm[-1]
+
+    if speed_rpm < min_speed:
+        reasons.append(
+            f"{speed_label} {speed_rpm:.1f} rpm 低于 MAP 下限 {min_speed:.1f} rpm"
+        )
+    elif speed_rpm > max_speed:
+        reasons.append(
+            f"{speed_label} {speed_rpm:.1f} rpm 超过 MAP 上限 {max_speed:.1f} rpm"
+        )
+
+    if torque_nm < min_torque:
+        reasons.append(
+            f"{torque_label} {torque_nm:.2f} N·m 低于 MAP 下限 {min_torque:.2f} N·m"
+        )
+    elif torque_nm > max_torque:
+        reasons.append(
+            f"{torque_label} {torque_nm:.2f} N·m 超过 MAP 上限 {max_torque:.2f} N·m"
+        )
+
+    if reasons:
+        return "；".join(reasons)
+    return (
+        f"{speed_label} {speed_rpm:.1f} rpm、{torque_label} {torque_nm:.2f} N·m"
+        " 位于 MAP 有效包络外，或插值所需网格含空白单元格"
+    )
+
+
 def _out_of_map_reason(
     motor_map: MotorMapData,
     speed_rpm: float,
