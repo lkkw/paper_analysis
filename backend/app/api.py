@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from app.core.demand import analyze_demand
-from app.core.drive_cycle import CycleValidationError, cycle_distance_km, parse_cycle_csv
+from app.core.drive_cycle import CycleValidationError, cycle_distance_km, parse_cycle_file
 from app.core.motor_map import (
     MatrixOrientation,
     MotorMapValidationError,
@@ -40,12 +40,15 @@ def health() -> dict[str, str]:
 
 @router.post("/cycles/parse", response_model=CycleSummary)
 async def parse_cycle(file: UploadFile = File(...)) -> CycleSummary:
-    if not file.filename or not file.filename.lower().endswith(".csv"):
-        raise HTTPException(status_code=400, detail="请上传 CSV 格式的工况文件。")
+    if not file.filename or not file.filename.lower().endswith((".csv", ".xlsx")):
+        raise HTTPException(
+            status_code=400,
+            detail="请上传 CSV 或 XLSX 格式的工况文件。",
+        )
 
     content = await file.read()
     try:
-        parsed = parse_cycle_csv(content)
+        parsed = parse_cycle_file(content, file.filename)
     except CycleValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 

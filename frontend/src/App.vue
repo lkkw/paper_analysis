@@ -439,9 +439,6 @@ watch(
   <SidebarProvider>
     <AppSidebar
       :active-stage="activeStage"
-      :demand-ready="Boolean(result)"
-      :motor-ready="Boolean(motorEvaluation)"
-      :powertrain-ready="Boolean(powertrainEvaluation)"
       @select-stage="activeStage = $event"
     />
 
@@ -488,15 +485,16 @@ watch(
               <CardContent class="flex flex-1 flex-col gap-5">
                 <FieldGroup>
                   <Field>
-                    <FieldLabel for="cycle-file">工况 CSV 文件</FieldLabel>
+                    <FieldLabel for="cycle-file">工况 CSV/XLSX 文件</FieldLabel>
                     <Input
                       id="cycle-file"
                       type="file"
-                      accept=".csv,text/csv"
+                      accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                       @change="onFileChange"
                     />
                     <FieldDescription>
-                      示例：time_s,speed_kmh 或 时间(s),车速(km/h)。单文件不超过 5 MB。
+                      CSV 或 XLSX 首个工作表：time_s,speed_kmh 或 时间(s),车速(km/h)。
+                      单文件不超过 5 MB。
                     </FieldDescription>
                   </Field>
                 </FieldGroup>
@@ -585,19 +583,16 @@ watch(
           </div>
 
           <section id="analysis-results" class="scroll-mt-6">
-            <Empty v-if="!result" class="border bg-background">
-              <EmptyHeader>
+            <Empty v-if="!result" class="border bg-background py-16">
+              <EmptyHeader class="max-w-md">
                 <EmptyMedia variant="icon">
-                  <ActivityIcon />
+                  <ActivityIcon class="h-6 w-6" />
                 </EmptyMedia>
-                <EmptyTitle>等待工况需求计算</EmptyTitle>
-                <EmptyDescription>
+                <EmptyTitle class="text-xl">等待工况需求计算</EmptyTitle>
+                <EmptyDescription class="text-base mt-2 text-wrap">
                   上传有效 CSV 并确认整车参数后，计算结果将在这里显示。
                 </EmptyDescription>
               </EmptyHeader>
-              <EmptyContent>
-                <Badge variant="outline">不需要电机 MAP</Badge>
-              </EmptyContent>
             </Empty>
 
             <div v-else class="flex flex-col gap-6">
@@ -634,7 +629,7 @@ watch(
                   <CardHeader>
                   <CardTitle>电机需求运行点</CardTitle>
                   <CardDescription>
-                      每个圆点代表一个逐秒采样；颜色区分驱动、滑行/轻载与制动状态，
+                      每个圆点代表一个逐秒采样；颜色区分驱动与制动状态，
                       重叠越密集表示该运行区域出现越频繁。
                   </CardDescription>
                   </CardHeader>
@@ -811,21 +806,21 @@ watch(
           </div>
 
           <section id="motor-evaluation-results" class="scroll-mt-6">
-            <Empty v-if="!motorEvaluation" class="border bg-background">
-              <EmptyHeader>
+            <Empty v-if="!motorEvaluation" class="border bg-background py-16">
+              <EmptyHeader class="max-w-md">
                 <EmptyMedia variant="icon">
-                  <MapIcon />
+                  <MapIcon class="h-6 w-6" />
                 </EmptyMedia>
-                <EmptyTitle>等待电机方案评价</EmptyTitle>
-                <EmptyDescription>
+                <EmptyTitle class="text-xl">等待电机方案评价</EmptyTitle>
+                <EmptyDescription class="text-base mt-2 text-wrap">
                   先完成第一阶段工况需求计算，再上传电机效率 MAP；两项就绪后即可开始评价。
                 </EmptyDescription>
               </EmptyHeader>
-              <EmptyContent class="flex-row flex-wrap">
-                <Badge :variant="result ? 'secondary' : 'outline'">
+              <EmptyContent class="flex-row flex-wrap justify-center gap-3 mt-4">
+                <Badge :variant="result ? 'secondary' : 'outline'" class="text-sm px-4 py-1">
                   工况需求：{{ result ? '已就绪' : '未就绪' }}
                 </Badge>
-                <Badge :variant="motorMap ? 'secondary' : 'outline'">
+                <Badge :variant="motorMap ? 'secondary' : 'outline'" class="text-sm px-4 py-1">
                   效率 MAP：{{ motorMap ? '已就绪' : '未就绪' }}
                 </Badge>
               </EmptyContent>
@@ -1161,27 +1156,27 @@ watch(
           </div>
 
           <section id="powertrain-evaluation-results" class="scroll-mt-6">
-            <Empty v-if="!powertrainEvaluation" class="border bg-background">
-              <EmptyHeader>
+            <Empty v-if="!powertrainEvaluation" class="border bg-background py-16">
+              <EmptyHeader class="max-w-md">
                 <EmptyMedia variant="icon">
-                  <WaypointsIcon />
+                  <WaypointsIcon class="h-6 w-6" />
                 </EmptyMedia>
-                <EmptyTitle>等待动力总成评价</EmptyTitle>
-                <EmptyDescription>
+                <EmptyTitle class="text-xl">等待动力总成评价</EmptyTitle>
+                <EmptyDescription class="text-base mt-2 text-wrap">
                   工况需求、电机 MAP、控制器 MAP 与减速器效率就绪后，可计算综合效率和损失。
                 </EmptyDescription>
               </EmptyHeader>
-              <EmptyContent class="flex-row flex-wrap">
-                <Badge :variant="result ? 'secondary' : 'outline'">
+              <EmptyContent class="flex-row flex-wrap justify-center gap-3 mt-4">
+                <Badge :variant="result ? 'secondary' : 'outline'" class="text-sm px-4 py-1">
                   工况需求：{{ result ? '已就绪' : '未就绪' }}
                 </Badge>
-                <Badge :variant="motorMap ? 'secondary' : 'outline'">
+                <Badge :variant="motorMap ? 'secondary' : 'outline'" class="text-sm px-4 py-1">
                   电机 MAP：{{ motorMap ? '已就绪' : '未就绪' }}
                 </Badge>
-                <Badge :variant="controllerMap ? 'secondary' : 'outline'">
+                <Badge :variant="controllerMap ? 'secondary' : 'outline'" class="text-sm px-4 py-1">
                   控制器 MAP：{{ controllerMap ? '已就绪' : '未就绪' }}
                 </Badge>
-                <Badge :variant="reducerMap || validPowertrainReducerEfficiency ? 'secondary' : 'outline'">
+                <Badge :variant="reducerMap || validPowertrainReducerEfficiency ? 'secondary' : 'outline'" class="text-sm px-4 py-1">
                   减速器：{{ reducerMap ? 'MAP' : validPowertrainReducerEfficiency ? '常数效率' : '未就绪' }}
                 </Badge>
               </EmptyContent>

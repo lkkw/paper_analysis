@@ -16,10 +16,10 @@
 ```text
 paper_analysis/
 ├─ backend/                 FastAPI 后端
+│  ├─ main.py              FastAPI 应用及启动入口
 │  ├─ app/
 │  │  ├─ core/             工况解析、车辆动力学与动力总成效率计算
 │  │  ├─ api.py            API 路由
-│  │  ├─ main.py           FastAPI 入口
 │  │  └─ models.py         Pydantic 数据模型
 │  └─ tests/               后端接口与计算测试
 ├─ frontend/                Vue 3 + TypeScript 前端
@@ -35,7 +35,7 @@ paper_analysis/
 
 ## 工况文件
 
-CSV 至少包含以下两列：
+CSV 或 XLSX 首个工作表至少包含以下两列：
 
 ```csv
 time_s,speed_kmh
@@ -51,7 +51,7 @@ time_s,speed_kmh
 - 如果时间表头单位为 `ms`，系统会自动换算为 `s`。
 - `time_s`：时间，单位 s，必须严格递增。
 - `speed_kmh`：整车车速，单位 km/h，不能小于 0。
-- 支持 UTF-8 和 GB18030 编码。
+- CSV 支持 UTF-8 和 GB18030 编码。
 - 起始时间不是 0 时自动归零。
 - 后端按 1 s 时间步长进行线性插值。
 - 第一版限制为 5 MB、20,000 行、7,200 s。
@@ -175,7 +175,7 @@ pnpm dev
 
 ## API
 
-- `POST /api/cycles/parse`：解析工况 CSV。
+- `POST /api/cycles/parse`：解析工况 CSV/XLSX。
 - `POST /api/demand-analysis`：计算整车和电机机械需求。
 - `POST /api/motor-maps/parse`：解析并校验 CSV/XLSX 电机效率 MAP。
 - `POST /api/motor-evaluations`：使用第一阶段需求点评价电机 MAP。

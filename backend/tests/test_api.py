@@ -5,7 +5,7 @@ from io import BytesIO
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
 
-from app.main import app
+from main import app
 
 
 client = TestClient(app)
@@ -74,6 +74,56 @@ def test_parse_cycle_with_chinese_headers() -> None:
     assert cycle["max_speed_kmh"] == 5.4
     assert any("时间(s) → time_s" in warning for warning in cycle["warnings"])
     assert any("车速(km/h) → speed_kmh" in warning for warning in cycle["warnings"])
+
+
+def test_parse_cycle_xlsx_with_chinese_headers_and_unit_conversion() -> None:
+    workbook = Workbook()
+    worksheet = workbook.active
+    worksheet.title = "CLTC-P"
+    worksheet.append(["时间(ms)", "车速(m/s)"])
+    worksheet.append([0, 0])
+    worksheet.append([1_000, 10])
+    worksheet.append([2_000, 5])
+    buffer = BytesIO()
+    workbook.save(buffer)
+    workbook.close()
+
+    response = client.post(
+        "/api/cycles/parse",
+        files={
+            "file": (
+                "cltc-p.xlsx",
+                buffer.getvalue(),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+    cycle = response.json()
+    assert cycle["file_name"] == "cltc-p.xlsx"
+    assert cycle["sample_count"] == 3
+    assert cycle["duration_s"] == 2
+    assert cycle["max_speed_kmh"] == 36
+    assert any("CLTC-P" in warning for warning in cycle["warnings"])
+    assert any("毫秒" in warning for warning in cycle["warnings"])
+    assert any("m/s" in warning for warning in cycle["warnings"])
+
+
+def test_rejects_invalid_cycle_xlsx() -> None:
+    response = client.post(
+        "/api/cycles/parse",
+        files={
+            "file": (
+                "broken.xlsx",
+                b"not-an-xlsx-file",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+    )
+
+    assert response.status_code == 422
+    assert "XLSX 文件损坏" in response.json()["detail"]
 
 
 def test_parse_cycle_converts_mps_header_to_kmh() -> None:

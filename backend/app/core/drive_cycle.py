@@ -6,7 +6,11 @@ import math
 import unicodedata
 from bisect import bisect_right
 from dataclasses import dataclass
-from typing import Protocol, Sequence
+from typing import Iterable, Protocol, Sequence
+from zipfile import BadZipFile
+
+from openpyxl import load_workbook
+from openpyxl.utils.exceptions import InvalidFileException
 
 
 REQUIRED_COLUMNS = {"time_s", "speed_kmh"}
@@ -95,18 +99,24 @@ SPEED_COLUMN_ALIASES = {
 
 
 def _find_column(
-    fieldnames: list[str],
+    headers: Sequence[object],
     canonical_name: str,
     aliases: dict[str, float],
-) -> tuple[str, float] | None:
+) -> tuple[int, str, float] | None:
     canonical_header = _normalize_header(canonical_name)
-    for fieldname in fieldnames:
+    for index, value in enumerate(headers):
+        if value is None or not str(value).strip():
+            continue
+        fieldname = str(value).strip()
         if _normalize_header(fieldname) == canonical_header:
-            return fieldname, aliases[canonical_header]
-    for fieldname in fieldnames:
+            return index, fieldname, aliases[canonical_header]
+    for index, value in enumerate(headers):
+        if value is None or not str(value).strip():
+            continue
+        fieldname = str(value).strip()
         normalized = _normalize_header(fieldname)
         if normalized in aliases:
-            return fieldname, aliases[normalized]
+            return index, fieldname, aliases[normalized]
     return None
 
 
@@ -119,20 +129,35 @@ def _decode_csv(content: bytes) -> str:
     raise CycleValidationError("文件编码无法识别，请将 CSV 保存为 UTF-8 编码。")
 
 
-def parse_cycle_csv(content: bytes) -> ParsedCycle:
+def _validate_file(content: bytes) -> None:
     if not content:
         raise CycleValidationError("工况文件为空。")
     if len(content) > MAX_FILE_BYTES:
         raise CycleValidationError("工况文件不能超过 5 MB。")
 
-    text = _decode_csv(content)
-    reader = csv.DictReader(io.StringIO(text))
-    if not reader.fieldnames:
-        raise CycleValidationError("CSV 缺少表头。")
 
-    fieldnames = [name for name in reader.fieldnames if name]
-    time_column = _find_column(fieldnames, "time_s", TIME_COLUMN_ALIASES)
-    speed_column = _find_column(fieldnames, "speed_kmh", SPEED_COLUMN_ALIASES)
+def _cell_text(value: object) -> str:
+    if value is None:
+        return ""
+    return str(value).strip()
+
+
+def _parse_cycle_table(
+    headers: Sequence[object],
+    rows: Iterable[Sequence[object]],
+    source_name: str,
+    initial_warnings: list[str] | None = None,
+) -> ParsedCycle:
+    fieldnames = [
+        str(value).strip()
+        for value in headers
+        if value is not None and str(value).strip()
+    ]
+    if not fieldnames:
+        raise CycleValidationError(f"{source_name} 缺少表头。")
+
+    time_column = _find_column(headers, "time_s", TIME_COLUMN_ALIASES)
+    speed_column = _find_column(headers, "speed_kmh", SPEED_COLUMN_ALIASES)
     missing = {
         canonical
         for canonical, column in (
@@ -145,15 +170,15 @@ def parse_cycle_csv(content: bytes) -> ParsedCycle:
         names = "、".join(sorted(missing))
         actual_fields = "、".join(fieldnames) or "无"
         raise CycleValidationError(
-            f"CSV 缺少必需字段：{names}。当前表头：{actual_fields}。"
+            f"{source_name} 缺少必需字段：{names}。当前表头：{actual_fields}。"
             "支持 time_s/speed_kmh 或 时间(s)/车速(km/h)。"
         )
 
     assert time_column is not None and speed_column is not None
-    time_field, time_scale = time_column
-    speed_field, speed_scale = speed_column
+    time_index, time_field, time_scale = time_column
+    speed_index, speed_field, speed_scale = speed_column
 
-    warnings: list[str] = []
+    warnings = list(initial_warnings or [])
     recognized_fields: list[str] = []
     if time_field.strip().lower() != "time_s":
         recognized_fields.append(f"{time_field} → time_s")
@@ -167,15 +192,17 @@ def parse_cycle_csv(content: bytes) -> ParsedCycle:
         warnings.append("检测到 m/s 车速，系统已自动转换为 km/h。")
 
     source_points: list[ParsedCyclePoint] = []
-    for line_number, row in enumerate(reader, start=2):
-        if not any((value or "").strip() for value in row.values()):
+    for line_number, row in enumerate(rows, start=2):
+        if not any(_cell_text(value) for value in row):
             continue
         if len(source_points) >= MAX_SOURCE_ROWS:
             raise CycleValidationError(f"工况数据不能超过 {MAX_SOURCE_ROWS} 行。")
         try:
-            time_s = float((row.get(time_field) or "").strip()) * time_scale
-            speed_kmh = float((row.get(speed_field) or "").strip()) * speed_scale
-        except ValueError as exc:
+            time_value = row[time_index] if time_index < len(row) else None
+            speed_value = row[speed_index] if speed_index < len(row) else None
+            time_s = float(_cell_text(time_value)) * time_scale
+            speed_kmh = float(_cell_text(speed_value)) * speed_scale
+        except (TypeError, ValueError) as exc:
             raise CycleValidationError(f"第 {line_number} 行包含非数字数据。") from exc
 
         if not math.isfinite(time_s) or not math.isfinite(speed_kmh):
@@ -212,6 +239,51 @@ def parse_cycle_csv(content: bytes) -> ParsedCycle:
     if len(interpolated) != len(source_points):
         warnings.append("工况已按 1 s 时间步长进行线性插值。")
     return ParsedCycle(points=interpolated, warnings=warnings)
+
+
+def parse_cycle_csv(content: bytes) -> ParsedCycle:
+    _validate_file(content)
+    reader = csv.reader(io.StringIO(_decode_csv(content)))
+    headers = next(reader, None)
+    if headers is None:
+        raise CycleValidationError("CSV 缺少表头。")
+    return _parse_cycle_table(headers, reader, "CSV")
+
+
+def parse_cycle_xlsx(content: bytes) -> ParsedCycle:
+    _validate_file(content)
+    try:
+        workbook = load_workbook(
+            io.BytesIO(content),
+            read_only=True,
+            data_only=True,
+        )
+    except (BadZipFile, InvalidFileException, OSError, ValueError) as exc:
+        raise CycleValidationError("XLSX 文件损坏或格式无法识别。") from exc
+
+    try:
+        worksheet = workbook.worksheets[0]
+        rows = worksheet.iter_rows(values_only=True)
+        headers = next(rows, None)
+        if headers is None:
+            raise CycleValidationError("XLSX 首个工作表缺少表头。")
+        return _parse_cycle_table(
+            headers,
+            rows,
+            "XLSX",
+            [f"已读取 XLSX 首个工作表：{worksheet.title}。"],
+        )
+    finally:
+        workbook.close()
+
+
+def parse_cycle_file(content: bytes, file_name: str) -> ParsedCycle:
+    lower_name = file_name.lower()
+    if lower_name.endswith(".csv"):
+        return parse_cycle_csv(content)
+    if lower_name.endswith(".xlsx"):
+        return parse_cycle_xlsx(content)
+    raise CycleValidationError("请上传 CSV 或 XLSX 格式的工况文件。")
 
 
 def interpolate_to_one_second(points: list[ParsedCyclePoint]) -> list[ParsedCyclePoint]:

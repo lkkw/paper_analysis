@@ -36,7 +36,6 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
-  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
@@ -47,9 +46,6 @@ export type AnalysisStage = 'demand' | 'motor' | 'powertrain'
 
 defineProps<{
   activeStage: AnalysisStage
-  demandReady: boolean
-  motorReady: boolean
-  powertrainReady: boolean
 }>()
 
 const emit = defineEmits<{
@@ -97,9 +93,6 @@ function selectStage(stage: AnalysisStage) {
                 <ActivityIcon />
                 <span>工况需求分析</span>
               </SidebarMenuButton>
-              <SidebarMenuBadge v-if="demandReady">
-                完成
-              </SidebarMenuBadge>
             </SidebarMenuItem>
 
             <SidebarMenuItem>
@@ -112,9 +105,6 @@ function selectStage(stage: AnalysisStage) {
                 <CpuIcon />
                 <span>电机方案评价</span>
               </SidebarMenuButton>
-              <SidebarMenuBadge v-if="motorReady">
-                完成
-              </SidebarMenuBadge>
             </SidebarMenuItem>
 
             <SidebarMenuItem>
@@ -127,9 +117,6 @@ function selectStage(stage: AnalysisStage) {
                 <WaypointsIcon />
                 <span>动力总成评价</span>
               </SidebarMenuButton>
-              <SidebarMenuBadge v-if="powertrainReady">
-                完成
-              </SidebarMenuBadge>
             </SidebarMenuItem>
           </SidebarMenu>
         </SidebarGroupContent>
@@ -170,7 +157,7 @@ function selectStage(stage: AnalysisStage) {
                     <Badge variant="outline">阶段 1</Badge>
                   </div>
                   <CardDescription>
-                    上传时间—车速 CSV，结合整车与传动参数计算机械需求。
+                    上传时间—车速 CSV/XLSX，结合整车与传动参数计算机械需求。
                   </CardDescription>
                 </CardHeader>
                 <CardContent class="text-sm text-muted-foreground">
@@ -212,7 +199,7 @@ function selectStage(stage: AnalysisStage) {
             <Separator />
 
             <div class="flex flex-wrap gap-2">
-              <Badge variant="secondary">工况 CSV</Badge>
+              <Badge variant="secondary">工况 CSV/XLSX</Badge>
               <Badge variant="secondary">效率 MAP CSV/XLSX</Badge>
               <Badge variant="secondary">离线计算</Badge>
               <Badge variant="outline">暂不含电池与续航</Badge>

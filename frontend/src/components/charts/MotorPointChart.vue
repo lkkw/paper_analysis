@@ -27,7 +27,7 @@ const props = defineProps<{
   points: DemandPoint[]
 }>()
 
-const operatingModes = ['驱动', '滑行/轻载', '制动'] as const
+const operatingModes = ['驱动', '制动'] as const
 type OperatingMode = (typeof operatingModes)[number]
 type PointValue = [
   motorSpeedRpm: number,
@@ -38,9 +38,7 @@ type PointValue = [
 ]
 
 function getOperatingMode(point: DemandPoint): OperatingMode {
-  if (point.motor_torque_nm > 0.5) return '驱动'
-  if (point.motor_torque_nm < -0.5) return '制动'
-  return '滑行/轻载'
+  return point.motor_torque_nm < 0 ? '制动' : '驱动'
 }
 
 function groupPoints(points: DemandPoint[]) {
@@ -64,7 +62,7 @@ const pointsByMode = computed(() => groupPoints(props.points))
 
 const option = computed<EChartsOption>(() => ({
   animationDuration: 350,
-  color: ['#2563eb', '#94a3b8', '#f59e0b'],
+  color: ['#2563eb', '#f59e0b'],
   legend: {
     top: 0,
     left: 'center',
@@ -101,6 +99,13 @@ const option = computed<EChartsOption>(() => ({
   xAxis: {
     type: 'value',
     name: '电机转速 (rpm)',
+    nameLocation: 'end',
+    nameGap: -6,
+    nameTextStyle: {
+      align: 'right',
+      verticalAlign: 'bottom',
+      padding: [0, 0, 8, 0],
+    },
     min: 0,
   },
   yAxis: {
