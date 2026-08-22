@@ -21,6 +21,8 @@ def _acceleration(points: list[CyclePoint], index: int) -> float:
     if index == 0:
         return 0.0
     dt_s = points[index].time_s - points[index - 1].time_s
+    if dt_s == 0:
+        return 0.0
     speed_delta_mps = (points[index].speed_kmh - points[index - 1].speed_kmh) / 3.6
     return speed_delta_mps / dt_s
 

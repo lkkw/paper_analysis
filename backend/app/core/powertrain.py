@@ -187,6 +187,9 @@ def evaluate_powertrain(
             assert reducer_eta is not None
             assert motor_eta is not None
             assert controller_eta is not None
+            reducer_eta = max(min(reducer_eta, 1.0), 0.01)
+            motor_eta = max(min(motor_eta, 1.0), 0.01)
+            controller_eta = max(min(controller_eta, 1.0), 0.01)
             combined_efficiency = reducer_eta * motor_eta * controller_eta
             motor_mechanical_power_kw = point.wheel_power_kw / reducer_eta
             motor_electrical_power_kw = motor_mechanical_power_kw / motor_eta

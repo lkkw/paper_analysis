@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 import math
+
+logger = logging.getLogger(__name__)
 from bisect import bisect_left
 from dataclasses import dataclass
 from typing import Literal
@@ -564,6 +567,7 @@ def evaluate_motor_map(
     covered_input_energy = 0.0
     high_efficiency_energy = 0.0
     efficiency_values: list[float] = []
+    clamped_count = 0
 
     for point in traction_points:
         efficiency = interpolate_efficiency(
@@ -604,6 +608,8 @@ def evaluate_motor_map(
             )
             continue
 
+        if efficiency > 1 or efficiency < 0.01:
+            clamped_count += 1
         efficiency = max(min(efficiency, 1), 0.01)
         mechanical_energy = max(point.interval_energy_kwh, 0)
         input_energy = mechanical_energy / efficiency
@@ -626,6 +632,12 @@ def evaluate_motor_map(
                 input_energy_kwh=round(input_energy, 9),
                 covered=True,
             )
+        )
+
+    if clamped_count > 0:
+        logger.warning(
+            "效率插值结果超出 [0.01, 1] 范围的采样点有 %d 个，已钳位处理。",
+            clamped_count,
         )
 
     covered_count = len(traction_points) - len(out_of_map_points)

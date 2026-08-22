@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import VChart from 'vue-echarts'
 import { use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
@@ -342,11 +342,23 @@ const torqueEnvelope = computed<[number, number][]>(() =>
   }),
 )
 
+let cachedSpeedStep = 0
+let cachedTorqueStep = 0
+
+watch(
+  [denseSpeedAxis, denseTorqueAxis],
+  ([speedAxis, torqueAxis]) => {
+    cachedSpeedStep = speedAxis[1]! - speedAxis[0]!
+    cachedTorqueStep = torqueAxis[1]! - torqueAxis[0]!
+  },
+  { immediate: true },
+)
+
 const renderMapCell: CustomSeriesRenderItem = (_params, api) => {
   const speed = Number(api.value(0))
   const torque = Number(api.value(1))
-  const speedStep = denseSpeedAxis.value[1]! - denseSpeedAxis.value[0]!
-  const torqueStep = denseTorqueAxis.value[1]! - denseTorqueAxis.value[0]!
+  const speedStep = cachedSpeedStep
+  const torqueStep = cachedTorqueStep
   const topLeft = api.coord([speed - speedStep / 2, torque + torqueStep / 2])
   const bottomRight = api.coord([speed + speedStep / 2, torque - torqueStep / 2])
   return {

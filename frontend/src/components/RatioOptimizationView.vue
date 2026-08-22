@@ -186,7 +186,6 @@ watch(
   () => {
     result.value = null
   },
-  { deep: true },
 )
 
 watch(

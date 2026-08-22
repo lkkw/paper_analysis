@@ -70,6 +70,8 @@ const option = computed<EChartsOption>(() => ({
     icon: 'circle',
   },
   tooltip: {
+    trigger: 'item',
+    triggerOn: 'mousemove',
     formatter: (params) => {
       const item = params as unknown as {
         seriesName: OperatingMode
@@ -116,13 +118,12 @@ const option = computed<EChartsOption>(() => ({
       name: mode,
       type: 'scatter',
       data: pointsByMode.value.get(mode),
-      symbolSize: 5,
+      symbolSize: 8,
       itemStyle: {
         opacity: 0.38,
       },
       emphasis: {
-        focus: 'series',
-        scale: 1.35,
+        scale: 1.6,
       },
     })),
 }))
