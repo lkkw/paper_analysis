@@ -5,6 +5,7 @@ import { use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import { LineChart } from 'echarts/charts'
 import {
+  AriaComponent,
   DataZoomComponent,
   GridComponent,
   LegendComponent,
@@ -21,6 +22,7 @@ use([
   GridComponent,
   LegendComponent,
   TooltipComponent,
+  AriaComponent,
 ])
 
 const props = defineProps<{
@@ -29,6 +31,10 @@ const props = defineProps<{
 
 const option = computed<EChartsOption>(() => ({
   animationDuration: 350,
+  aria: {
+    enabled: true,
+    description: '工况时间序列图，展示整车车速与电机机械功率随时间的变化。',
+  },
   tooltip: {
     trigger: 'axis',
     valueFormatter: (value) => Number(value).toFixed(2),

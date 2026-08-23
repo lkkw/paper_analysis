@@ -1,5 +1,10 @@
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { checkBackendService } from '@/api/client'
 import type { AnalysisStage } from '@/components/AppSidebar.vue'
+import {
+  isValidReducerEfficiency,
+  validateVehicleParameters,
+} from '@/lib/validation'
 import type {
   CycleSummary,
   DemandAnalysisResponse,
@@ -40,6 +45,9 @@ const powertrainEvaluating = ref(false)
 
 // ── Shared ──
 const errorMessage = ref('')
+const errorStage = ref<AnalysisStage | null>(null)
+const backendStatus = ref<'idle' | 'checking' | 'ready' | 'error'>('idle')
+const backendMessage = ref('')
 
 const vehicle = reactive<VehicleParameters>({
   mass_kg: 930,
@@ -180,11 +188,16 @@ const powertrainSummaryCards = computed(() => {
   ]
 })
 
-const validPowertrainReducerEfficiency = computed(
-  () =>
-    Number.isFinite(powertrainReducerEfficiency.value)
-    && powertrainReducerEfficiency.value > 0
-    && powertrainReducerEfficiency.value <= 1,
+const vehicleErrors = computed(() => validateVehicleParameters(vehicle))
+const validVehicleParameters = computed(
+  () => Object.keys(vehicleErrors.value).length === 0,
+)
+const validPowertrainReducerEfficiency = computed(() =>
+  isValidReducerEfficiency(powertrainReducerEfficiency.value),
+)
+const backendReady = computed(() => backendStatus.value === 'ready')
+const visibleErrorMessage = computed(() =>
+  errorStage.value === activeStage.value ? errorMessage.value : '',
 )
 
 // ── Utility functions ──
@@ -211,6 +224,39 @@ function mapCoverageRange(component: string, source: string): string {
 
 function readableError(error: unknown): string {
   return error instanceof Error ? error.message : '操作失败，请检查后端服务。'
+}
+
+function setError(stage: AnalysisStage, message: string) {
+  errorStage.value = stage
+  errorMessage.value = message
+}
+
+function clearError(stage?: AnalysisStage) {
+  if (stage && errorStage.value !== stage) return
+  errorStage.value = null
+  errorMessage.value = ''
+}
+
+let backendCheckPromise: Promise<void> | null = null
+
+async function initializeBackend(force = false) {
+  if (backendStatus.value === 'ready' && !force) return
+  if (backendCheckPromise && !force) return await backendCheckPromise
+
+  backendStatus.value = 'checking'
+  backendMessage.value = ''
+  backendCheckPromise = (async () => {
+    try {
+      await checkBackendService()
+      backendStatus.value = 'ready'
+    } catch (error) {
+      backendStatus.value = 'error'
+      backendMessage.value = readableError(error)
+    } finally {
+      backendCheckPromise = null
+    }
+  })()
+  return await backendCheckPromise
 }
 
 function clearDemandResults() {
@@ -248,6 +294,10 @@ export function useAnalysisStore() {
       },
       { deep: true },
     )
+
+    watch(activeStage, () => {
+      clearError()
+    })
   }
 
   return {
@@ -279,15 +329,24 @@ export function useAnalysisStore() {
     powertrainEvaluating,
     // shared
     errorMessage,
+    backendStatus,
+    backendMessage,
     // computed
     currentStageMeta,
     summaryCards,
     motorSummaryCards,
     powertrainSummaryCards,
     validPowertrainReducerEfficiency,
+    vehicleErrors,
+    validVehicleParameters,
+    backendReady,
+    visibleErrorMessage,
     // functions
     mapCoverageRange,
     readableError,
+    setError,
+    clearError,
+    initializeBackend,
     clearDemandResults,
     applyOptimizedRatio,
   }

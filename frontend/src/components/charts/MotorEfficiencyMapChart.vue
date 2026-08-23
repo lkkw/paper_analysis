@@ -5,6 +5,7 @@ import { use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import { CustomChart, LineChart, ScatterChart } from 'echarts/charts'
 import {
+  AriaComponent,
   DataZoomComponent,
   GridComponent,
   LegendComponent,
@@ -31,6 +32,7 @@ use([
   LegendComponent,
   TooltipComponent,
   VisualMapComponent,
+  AriaComponent,
 ])
 
 const props = defineProps<{
@@ -409,6 +411,10 @@ const renderContourSegment: CustomSeriesRenderItem = (_params, api) => {
 
 const option = computed<EChartsOption>(() => ({
   animationDuration: 350,
+  aria: {
+    enabled: true,
+    description: '电机效率 MAP 与牵引工况运行点叠加图，并标示有效转矩包络和未覆盖运行点。',
+  },
   legend: {
     top: 0,
     left: 'center',

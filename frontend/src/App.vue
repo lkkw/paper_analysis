@@ -1,29 +1,41 @@
 <script setup lang="ts">
+import { defineAsyncComponent, onMounted } from 'vue'
 import { AlertTriangleIcon } from '@lucide/vue'
 import { useAnalysisStore } from '@/composables/useAnalysisStore'
 import AppSidebar from '@/components/AppSidebar.vue'
-import RatioOptimizationView from '@/components/RatioOptimizationView.vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
+import { Spinner } from '@/components/ui/spinner'
 import {
   SidebarInset,
   SidebarProvider,
   SidebarTrigger,
 } from '@/components/ui/sidebar'
-import DemandView from '@/views/DemandView.vue'
-import MotorView from '@/views/MotorView.vue'
-import PowertrainView from '@/views/PowertrainView.vue'
+
+const DemandView = defineAsyncComponent(() => import('@/views/DemandView.vue'))
+const MotorView = defineAsyncComponent(() => import('@/views/MotorView.vue'))
+const PowertrainView = defineAsyncComponent(() => import('@/views/PowertrainView.vue'))
+const RatioOptimizationView = defineAsyncComponent(
+  () => import('@/components/RatioOptimizationView.vue'),
+)
 
 const {
   activeStage,
   currentStageMeta,
-  errorMessage,
+  visibleErrorMessage,
+  backendStatus,
+  backendMessage,
   cycle,
   vehicle,
   motorMap,
   applyOptimizedRatio,
+  initializeBackend,
 } = useAnalysisStore()
+
+onMounted(() => {
+  void initializeBackend()
+})
 </script>
 
 <template>
@@ -39,7 +51,7 @@ const {
         <Separator orientation="vertical" class="h-5" />
         <div class="flex min-w-0 flex-1 items-center justify-between gap-4">
           <div class="min-w-0">
-            <p class="truncate text-sm font-semibold">{{ currentStageMeta.title }}</p>
+            <h1 class="truncate text-sm font-semibold">{{ currentStageMeta.title }}</h1>
             <p class="truncate text-xs text-muted-foreground">{{ currentStageMeta.description }}</p>
           </div>
           <Badge variant="secondary">{{ currentStageMeta.eyebrow }}</Badge>
@@ -47,24 +59,45 @@ const {
       </header>
 
       <div class="flex w-full max-w-none flex-1 flex-col gap-6 p-4 md:p-6 xl:p-8">
-      <Alert v-if="errorMessage" variant="destructive" class="mb-6">
-        <AlertTriangleIcon />
-        <AlertTitle>操作未完成</AlertTitle>
-        <AlertDescription>{{ errorMessage }}</AlertDescription>
-      </Alert>
+        <Alert v-if="backendStatus === 'checking'" aria-live="polite">
+          <Spinner />
+          <AlertTitle>正在确认后端服务</AlertTitle>
+          <AlertDescription>完成服务身份检查后即可上传文件并开始计算。</AlertDescription>
+        </Alert>
 
-        <DemandView v-if="activeStage === 'demand'" />
-        <MotorView v-else-if="activeStage === 'motor'" />
-        <PowertrainView v-else-if="activeStage === 'powertrain'" />
+        <Alert
+          v-else-if="backendStatus === 'error'"
+          variant="destructive"
+          aria-live="assertive"
+        >
+          <AlertTriangleIcon />
+          <AlertTitle>后端服务连接异常</AlertTitle>
+          <AlertDescription>{{ backendMessage }}</AlertDescription>
+        </Alert>
 
-        <RatioOptimizationView
-          v-show="activeStage === 'ratio'"
-          :cycle="cycle"
-          :vehicle="vehicle"
-          :motor-map="motorMap"
-          @apply-ratio="applyOptimizedRatio"
-          @go-to-stage="activeStage = $event"
-        />
+        <Alert
+          v-if="visibleErrorMessage"
+          variant="destructive"
+          aria-live="assertive"
+        >
+          <AlertTriangleIcon />
+          <AlertTitle>操作未完成</AlertTitle>
+          <AlertDescription>{{ visibleErrorMessage }}</AlertDescription>
+        </Alert>
+
+        <KeepAlive>
+          <DemandView v-if="activeStage === 'demand'" />
+          <MotorView v-else-if="activeStage === 'motor'" />
+          <PowertrainView v-else-if="activeStage === 'powertrain'" />
+          <RatioOptimizationView
+            v-else
+            :cycle="cycle"
+            :vehicle="vehicle"
+            :motor-map="motorMap"
+            @apply-ratio="applyOptimizedRatio"
+            @go-to-stage="activeStage = $event"
+          />
+        </KeepAlive>
       </div>
     </SidebarInset>
   </SidebarProvider>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { defineAsyncComponent } from 'vue'
 import {
   AlertTriangleIcon,
   CheckCircle2Icon,
@@ -8,7 +9,6 @@ import {
 } from '@lucide/vue'
 import { useAnalysisStore } from '@/composables/useAnalysisStore'
 import { usePowertrainEvaluation } from '@/composables/usePowertrainEvaluation'
-import PowertrainLossChart from '@/components/charts/PowertrainLossChart.vue'
 import ProcessingNotices from '@/components/ProcessingNotices.vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -32,6 +32,7 @@ import {
 import {
   Field,
   FieldDescription,
+  FieldError,
   FieldGroup,
   FieldLabel,
 } from '@/components/ui/field'
@@ -47,13 +48,17 @@ import {
   TableRow,
 } from '@/components/ui/table'
 
+const PowertrainLossChart = defineAsyncComponent(
+  () => import('@/components/charts/PowertrainLossChart.vue'),
+)
+
 const {
   result, cycle, motorMap, controllerMap, reducerMap,
   powertrainEvaluation, powertrainSummaryCards,
   selectedControllerMapFile, selectedReducerMapFile,
   controllerMapUploading, reducerMapUploading, reducerInputKey,
   powertrainReducerEfficiency, validPowertrainReducerEfficiency,
-  powertrainEvaluating, activeStage, mapCoverageRange,
+  powertrainEvaluating, activeStage, mapCoverageRange, backendReady,
 } = useAnalysisStore()
 const {
   onControllerMapFileChange, onReducerMapFileChange,
@@ -73,7 +78,7 @@ const {
       </AlertDescription>
     </Alert>
 
-    <div class="grid items-start gap-6 lg:grid-cols-2">
+    <div class="grid items-stretch gap-6 lg:grid-cols-2">
       <Card>
         <CardHeader>
           <CardTitle class="flex items-center gap-2">
@@ -86,11 +91,13 @@ const {
         </CardHeader>
         <CardContent class="flex flex-col gap-5">
           <FieldGroup>
-            <Field>
+            <Field :data-disabled="controllerMapUploading || powertrainEvaluating || !backendReady ? true : undefined">
               <FieldLabel for="controller-map-file">控制器效率 MAP</FieldLabel>
               <Input
                 id="controller-map-file"
+                class="h-20 py-6"
                 type="file"
+                :disabled="controllerMapUploading || powertrainEvaluating || !backendReady"
                 accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 @change="onControllerMapFileChange"
               />
@@ -101,7 +108,13 @@ const {
           </FieldGroup>
 
           <Button
-            :disabled="!selectedControllerMapFile || controllerMapUploading"
+            class="w-full"
+            :disabled="
+              !selectedControllerMapFile
+              || controllerMapUploading
+              || powertrainEvaluating
+              || !backendReady
+            "
             @click="uploadControllerMap"
           >
             <Spinner v-if="controllerMapUploading" data-icon="inline-start" />
@@ -127,7 +140,10 @@ const {
           <Separator />
 
           <FieldGroup>
-            <Field>
+            <Field
+              :data-invalid="!reducerMap && !validPowertrainReducerEfficiency ? true : undefined"
+              :data-disabled="powertrainEvaluating || Boolean(reducerMap) || !backendReady ? true : undefined"
+            >
               <FieldLabel for="powertrain-reducer-efficiency">
                 减速器常数效率
               </FieldLabel>
@@ -138,20 +154,27 @@ const {
                 min="0.01"
                 max="1"
                 step="0.001"
+                :disabled="powertrainEvaluating || Boolean(reducerMap) || !backendReady"
+                :aria-invalid="!reducerMap && !validPowertrainReducerEfficiency ? true : undefined"
               />
               <FieldDescription>
                 未上传减速器 MAP 时使用；例如 0.97 表示 97%。
               </FieldDescription>
+              <FieldError v-if="!reducerMap && !validPowertrainReducerEfficiency">
+                减速器常数效率必须大于 0 且不超过 1。
+              </FieldError>
             </Field>
 
-            <Field>
+            <Field :data-disabled="reducerMapUploading || powertrainEvaluating || !backendReady ? true : undefined">
               <FieldLabel for="reducer-map-file">
                 减速器效率 MAP（输出轴坐标，可选）
               </FieldLabel>
               <Input
                 :key="reducerInputKey"
                 id="reducer-map-file"
+                class="h-20 py-6"
                 type="file"
+                :disabled="reducerMapUploading || powertrainEvaluating || !backendReady"
                 accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 @change="onReducerMapFileChange"
               />
@@ -160,26 +183,6 @@ const {
               </FieldDescription>
             </Field>
           </FieldGroup>
-
-          <div class="flex flex-col gap-3 sm:flex-row">
-            <Button
-              variant="outline"
-              class="flex-1"
-              :disabled="!selectedReducerMapFile || reducerMapUploading"
-              @click="uploadReducerMap"
-            >
-              <Spinner v-if="reducerMapUploading" data-icon="inline-start" />
-              <UploadIcon v-else data-icon="inline-start" />
-              {{ reducerMapUploading ? '正在解析' : '上传可选 MAP' }}
-            </Button>
-            <Button
-              v-if="reducerMap"
-              variant="ghost"
-              @click="removeReducerMap"
-            >
-              改用常数效率
-            </Button>
-          </div>
 
           <Alert v-if="reducerMap">
             <CheckCircle2Icon />
@@ -194,6 +197,31 @@ const {
             </AlertDescription>
           </Alert>
         </CardContent>
+        <CardFooter class="mt-auto flex flex-col gap-3 sm:flex-row">
+          <Button
+            variant="outline"
+            class="flex-1"
+            :disabled="
+              !selectedReducerMapFile
+              || reducerMapUploading
+              || powertrainEvaluating
+              || !backendReady
+            "
+            @click="uploadReducerMap"
+          >
+            <Spinner v-if="reducerMapUploading" data-icon="inline-start" />
+            <UploadIcon v-else data-icon="inline-start" />
+            {{ reducerMapUploading ? '正在解析' : '上传可选 MAP' }}
+          </Button>
+          <Button
+            v-if="reducerMap"
+            variant="ghost"
+            :disabled="powertrainEvaluating || !backendReady"
+            @click="removeReducerMap"
+          >
+            改用常数效率
+          </Button>
+        </CardFooter>
       </Card>
 
       <Card>
@@ -257,7 +285,7 @@ const {
             </Badge>
           </div>
         </CardContent>
-        <CardFooter class="flex flex-col gap-3">
+        <CardFooter class="mt-auto flex flex-col gap-3">
           <Button
             v-if="!result"
             variant="outline"
@@ -282,6 +310,9 @@ const {
               || !controllerMap
               || (!reducerMap && !validPowertrainReducerEfficiency)
               || powertrainEvaluating
+              || controllerMapUploading
+              || reducerMapUploading
+              || !backendReady
             "
             @click="evaluatePowertrain"
           >
@@ -297,7 +328,7 @@ const {
       <Empty v-if="!powertrainEvaluation" class="border bg-background py-16">
         <EmptyHeader class="max-w-md">
           <EmptyMedia variant="icon">
-            <WaypointsIcon class="h-6 w-6" />
+            <WaypointsIcon />
           </EmptyMedia>
           <EmptyTitle class="text-xl">等待动力总成评价</EmptyTitle>
           <EmptyDescription class="text-base mt-2 text-wrap">

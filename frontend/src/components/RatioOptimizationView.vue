@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, reactive, ref, watch } from 'vue'
 import {
   AlertTriangleIcon,
   CheckCircle2Icon,
@@ -9,7 +9,13 @@ import {
 } from '@lucide/vue'
 
 import { runRatioOptimization } from '@/api/client'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { useAnalysisStore } from '@/composables/useAnalysisStore'
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -31,11 +37,11 @@ import {
 import {
   Field,
   FieldDescription,
+  FieldError,
   FieldGroup,
   FieldLabel,
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { Separator } from '@/components/ui/separator'
 import { Spinner } from '@/components/ui/spinner'
 import {
   Table,
@@ -53,6 +59,10 @@ import type {
   VehicleParameters,
 } from '@/types/analysis'
 
+const RatioEfficiencyChart = defineAsyncComponent(
+  () => import('@/components/charts/RatioEfficiencyChart.vue'),
+)
+
 const props = defineProps<{
   cycle: CycleSummary | null
   vehicle: VehicleParameters
@@ -63,6 +73,8 @@ const emit = defineEmits<{
   applyRatio: [ratio: number]
   goToStage: [stage: 'demand' | 'motor']
 }>()
+
+const { backendReady, validVehicleParameters } = useAnalysisStore()
 
 const settings = reactive<RatioOptimizationSettings>({
   min_ratio: 5,
@@ -75,6 +87,8 @@ const settings = reactive<RatioOptimizationSettings>({
 const result = ref<RatioOptimizationResponse | null>(null)
 const optimizing = ref(false)
 const errorMessage = ref('')
+const showAllCandidates = ref(false)
+let optimizationRequestId = 0
 
 const candidateCount = computed(() => {
   if (
@@ -91,44 +105,65 @@ const candidateCount = computed(() => {
   ) + 1
 })
 
-const settingsError = computed(() => {
-  if (settings.min_ratio <= 0 || settings.max_ratio <= 0) {
-    return '减速比必须大于 0。'
+const fieldErrors = computed<Partial<Record<keyof RatioOptimizationSettings, string>>>(() => {
+  const errors: Partial<Record<keyof RatioOptimizationSettings, string>> = {}
+  if (!Number.isFinite(settings.min_ratio) || settings.min_ratio <= 0 || settings.min_ratio > 100) {
+    errors.min_ratio = '最小减速比必须大于 0 且不超过 100。'
   }
-  if (settings.max_ratio < settings.min_ratio) {
-    return '最大减速比不能小于最小减速比。'
+  if (!Number.isFinite(settings.max_ratio) || settings.max_ratio <= 0 || settings.max_ratio > 100) {
+    errors.max_ratio = '最大减速比必须大于 0 且不超过 100。'
+  } else if (settings.max_ratio < settings.min_ratio) {
+    errors.max_ratio = '最大减速比不能小于最小减速比。'
   }
-  if (settings.ratio_step <= 0) {
-    return '扫描步长必须大于 0。'
-  }
-  if (candidateCount.value > 201) {
-    return '候选数量不能超过 201 个，请增大步长或缩小范围。'
+  if (!Number.isFinite(settings.ratio_step) || settings.ratio_step <= 0 || settings.ratio_step > 10) {
+    errors.ratio_step = '扫描步长必须大于 0 且不超过 10。'
+  } else if (candidateCount.value > 201) {
+    errors.ratio_step = '候选数量不能超过 201 个，请增大步长或缩小范围。'
   }
   if (
-    settings.min_energy_coverage_pct < 0
+    !Number.isFinite(settings.min_energy_coverage_pct)
+    || settings.min_energy_coverage_pct < 0
     || settings.min_energy_coverage_pct > 100
   ) {
-    return '最低 MAP 能量覆盖率必须处于 0～100%。'
+    errors.min_energy_coverage_pct = '最低 MAP 能量覆盖率必须处于 0～100%。'
   }
   if (
-    settings.max_motor_speed_rpm <= 0
+    !Number.isFinite(settings.max_motor_speed_rpm)
+    || settings.max_motor_speed_rpm <= 0
+    || settings.max_motor_speed_rpm > 200_000
   ) {
-    return '电机最高允许转速必须大于 0。'
+    errors.max_motor_speed_rpm = '电机最高允许转速必须大于 0 且不超过 200000 rpm。'
   }
   if (
-    settings.max_motor_torque_nm <= 0
+    !Number.isFinite(settings.max_motor_torque_nm)
+    || settings.max_motor_torque_nm <= 0
+    || settings.max_motor_torque_nm > 100_000
   ) {
-    return '电机峰值允许转矩必须大于 0。'
+    errors.max_motor_torque_nm = '电机峰值允许转矩必须大于 0 且不超过 100000 N·m。'
   }
-  return ''
+  return errors
+})
+
+const settingsError = computed(() => {
+  return Object.values(fieldErrors.value)[0] ?? ''
 })
 
 const ready = computed(() =>
-  Boolean(props.cycle && props.motorMap && !settingsError.value),
+  Boolean(
+    props.cycle
+    && props.motorMap
+    && !settingsError.value
+    && validVehicleParameters.value
+    && backendReady.value,
+  ),
 )
 const recommended = computed(
   () => result.value?.candidates.find((candidate) => candidate.rank === 1) ?? null,
 )
+const visibleCandidates = computed(() => {
+  const candidates = result.value?.candidates ?? []
+  return showAllCandidates.value ? candidates : candidates.slice(0, 10)
+})
 const inputEnergySavingPct = computed(() => {
   const baselineEnergy = result.value?.baseline.covered_input_energy_kwh ?? 0
   const recommendedEnergy = recommended.value?.covered_input_energy_kwh ?? 0
@@ -149,28 +184,61 @@ function readableError(error: unknown): string {
 }
 
 async function optimize() {
-  if (!props.cycle || !props.motorMap || settingsError.value) return
+  if (!ready.value || !props.cycle || !props.motorMap) return
+  const cycle = props.cycle
+  const motorMap = props.motorMap
+  const vehicle = { ...props.vehicle }
+  const vehicleSignature = JSON.stringify(vehicle)
+  const optimizationSettings = { ...settings }
+  const settingsSignature = JSON.stringify(optimizationSettings)
+  const requestId = ++optimizationRequestId
   optimizing.value = true
   errorMessage.value = ''
+  showAllCandidates.value = false
   try {
-    result.value = await runRatioOptimization(
-      props.cycle.points,
-      { ...props.vehicle },
-      props.motorMap,
-      { ...settings },
+    const optimization = await runRatioOptimization(
+      cycle.points,
+      vehicle,
+      motorMap,
+      optimizationSettings,
     )
+    if (
+      requestId !== optimizationRequestId
+      || props.cycle !== cycle
+      || props.motorMap !== motorMap
+      || JSON.stringify(props.vehicle) !== vehicleSignature
+      || JSON.stringify(settings) !== settingsSignature
+    ) return
+    result.value = optimization
   } catch (error) {
+    if (
+      requestId !== optimizationRequestId
+      || props.cycle !== cycle
+      || props.motorMap !== motorMap
+      || JSON.stringify(props.vehicle) !== vehicleSignature
+      || JSON.stringify(settings) !== settingsSignature
+    ) return
     result.value = null
     errorMessage.value = readableError(error)
   } finally {
-    optimizing.value = false
+    if (requestId === optimizationRequestId) {
+      optimizing.value = false
+    }
   }
+}
+
+function invalidateOptimization() {
+  optimizationRequestId += 1
+  optimizing.value = false
+  result.value = null
+  errorMessage.value = ''
+  showAllCandidates.value = false
 }
 
 watch(
   () => props.motorMap,
   (motorMap) => {
-    result.value = null
+    invalidateOptimization()
     if (!motorMap) return
     settings.max_motor_speed_rpm = motorMap.speed_axis_rpm.at(-1) ?? 1
     settings.max_motor_torque_nm = motorMap.torque_axis_nm.at(-1) ?? 1
@@ -184,14 +252,14 @@ watch(
     () => ({ ...props.vehicle }),
   ],
   () => {
-    result.value = null
+    invalidateOptimization()
   },
 )
 
 watch(
   settings,
   () => {
-    result.value = null
+    invalidateOptimization()
   },
   { deep: true },
 )
@@ -208,7 +276,7 @@ watch(
       </AlertDescription>
     </Alert>
 
-    <div class="grid items-start gap-6 xl:grid-cols-[0.85fr_1.15fr]">
+    <div class="grid items-stretch gap-6 xl:grid-cols-[0.85fr_1.15fr]">
       <Card>
         <CardHeader>
           <CardTitle class="flex items-center gap-2">
@@ -221,41 +289,62 @@ watch(
         </CardHeader>
         <CardContent>
           <FieldGroup class="grid gap-4 sm:grid-cols-2">
-            <Field :data-invalid="settingsError ? true : undefined">
+            <Field
+              :data-invalid="fieldErrors.min_ratio ? true : undefined"
+              :data-disabled="optimizing || !backendReady ? true : undefined"
+            >
               <FieldLabel for="ratio-min">最小减速比</FieldLabel>
               <Input
                 id="ratio-min"
                 v-model.number="settings.min_ratio"
                 type="number"
                 min="0.1"
+                max="100"
                 step="0.1"
-                :aria-invalid="settingsError ? true : undefined"
+                :disabled="optimizing || !backendReady"
+                :aria-invalid="fieldErrors.min_ratio ? true : undefined"
               />
+              <FieldError v-if="fieldErrors.min_ratio">{{ fieldErrors.min_ratio }}</FieldError>
             </Field>
-            <Field :data-invalid="settingsError ? true : undefined">
+            <Field
+              :data-invalid="fieldErrors.max_ratio ? true : undefined"
+              :data-disabled="optimizing || !backendReady ? true : undefined"
+            >
               <FieldLabel for="ratio-max">最大减速比</FieldLabel>
               <Input
                 id="ratio-max"
                 v-model.number="settings.max_ratio"
                 type="number"
                 min="0.1"
+                max="100"
                 step="0.1"
-                :aria-invalid="settingsError ? true : undefined"
+                :disabled="optimizing || !backendReady"
+                :aria-invalid="fieldErrors.max_ratio ? true : undefined"
               />
+              <FieldError v-if="fieldErrors.max_ratio">{{ fieldErrors.max_ratio }}</FieldError>
             </Field>
-            <Field :data-invalid="settingsError ? true : undefined">
+            <Field
+              :data-invalid="fieldErrors.ratio_step ? true : undefined"
+              :data-disabled="optimizing || !backendReady ? true : undefined"
+            >
               <FieldLabel for="ratio-step">扫描步长</FieldLabel>
               <Input
                 id="ratio-step"
                 v-model.number="settings.ratio_step"
                 type="number"
                 min="0.001"
+                max="10"
                 step="0.01"
-                :aria-invalid="settingsError ? true : undefined"
+                :disabled="optimizing || !backendReady"
+                :aria-invalid="fieldErrors.ratio_step ? true : undefined"
               />
               <FieldDescription>当前共 {{ candidateCount }} 个候选值。</FieldDescription>
+              <FieldError v-if="fieldErrors.ratio_step">{{ fieldErrors.ratio_step }}</FieldError>
             </Field>
-            <Field>
+            <Field
+              :data-invalid="fieldErrors.min_energy_coverage_pct ? true : undefined"
+              :data-disabled="optimizing || !backendReady ? true : undefined"
+            >
               <FieldLabel for="minimum-coverage">最低 MAP 能量覆盖率 (%)</FieldLabel>
               <Input
                 id="minimum-coverage"
@@ -264,31 +353,48 @@ watch(
                 min="0"
                 max="100"
                 step="0.1"
+                :disabled="optimizing || !backendReady"
+                :aria-invalid="fieldErrors.min_energy_coverage_pct ? true : undefined"
               />
+              <FieldError v-if="fieldErrors.min_energy_coverage_pct">{{ fieldErrors.min_energy_coverage_pct }}</FieldError>
             </Field>
-            <Field>
+            <Field
+              :data-invalid="fieldErrors.max_motor_speed_rpm ? true : undefined"
+              :data-disabled="optimizing || !backendReady ? true : undefined"
+            >
               <FieldLabel for="maximum-motor-speed">电机最高允许转速 (rpm)</FieldLabel>
               <Input
                 id="maximum-motor-speed"
                 v-model.number="settings.max_motor_speed_rpm"
                 type="number"
                 min="1"
+                max="200000"
                 step="100"
+                :disabled="optimizing || !backendReady"
+                :aria-invalid="fieldErrors.max_motor_speed_rpm ? true : undefined"
               />
+              <FieldError v-if="fieldErrors.max_motor_speed_rpm">{{ fieldErrors.max_motor_speed_rpm }}</FieldError>
             </Field>
-            <Field>
+            <Field
+              :data-invalid="fieldErrors.max_motor_torque_nm ? true : undefined"
+              :data-disabled="optimizing || !backendReady ? true : undefined"
+            >
               <FieldLabel for="maximum-motor-torque">电机峰值允许转矩 (N·m)</FieldLabel>
               <Input
                 id="maximum-motor-torque"
                 v-model.number="settings.max_motor_torque_nm"
                 type="number"
                 min="0.1"
+                max="100000"
                 step="1"
+                :disabled="optimizing || !backendReady"
+                :aria-invalid="fieldErrors.max_motor_torque_nm ? true : undefined"
               />
+              <FieldError v-if="fieldErrors.max_motor_torque_nm">{{ fieldErrors.max_motor_torque_nm }}</FieldError>
             </Field>
           </FieldGroup>
         </CardContent>
-        <CardFooter class="flex flex-col items-stretch gap-3">
+        <CardFooter class="mt-auto flex flex-col items-stretch gap-3">
           <Alert v-if="settingsError" variant="destructive">
             <AlertTriangleIcon />
             <AlertTitle>扫描设置无效</AlertTitle>
@@ -348,7 +454,7 @@ watch(
             </div>
           </div>
         </CardContent>
-        <CardFooter class="flex flex-wrap gap-3">
+        <CardFooter class="mt-auto flex flex-wrap gap-3">
           <Button
             v-if="!cycle"
             variant="outline"
@@ -400,13 +506,19 @@ watch(
         <p class="text-sm text-muted-foreground">{{ result.scope }}</p>
       </div>
 
-      <Alert v-if="recommended">
+      <Alert v-if="recommended" class="has-data-[slot=alert-action]:pr-2.5">
         <CheckCircle2Icon />
         <AlertTitle>推荐减速比 {{ recommended.gear_ratio.toFixed(3) }}</AlertTitle>
         <AlertDescription>
           {{ result.feasible_candidate_count }} / {{ result.candidate_count }} 个候选满足全部约束。
-          推荐值在合格候选中优先保证 MAP 能量覆盖率，再比较输入能量。
+          推荐值在合格候选中优先保证 MAP 能量覆盖率，再比较输入能量；应用后需要重新计算第一阶段及下游结果。
         </AlertDescription>
+        <AlertAction class="static col-span-full mt-2 justify-self-start">
+          <Button size="sm" :disabled="optimizing" @click="emit('applyRatio', recommended.gear_ratio)">
+            <CheckCircle2Icon data-icon="inline-start" />
+            应用推荐值
+          </Button>
+        </AlertAction>
       </Alert>
       <Alert v-else variant="destructive">
         <AlertTriangleIcon />
@@ -452,6 +564,27 @@ watch(
 
       <Card>
         <CardHeader>
+          <CardTitle>减速比—效率曲线</CardTitle>
+          <CardDescription>
+            曲线展示效率随减速比的变化；蓝点为合格候选，红点为未通过约束的候选。
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <RatioEfficiencyChart
+            :candidates="result.candidates"
+            :baseline-ratio="result.baseline_ratio"
+            :recommended-ratio="result.recommended_ratio"
+          />
+        </CardContent>
+        <CardFooter>
+          <p class="text-sm text-muted-foreground">
+            平均效率仅基于已覆盖的牵引能量计算；未满足 MAP 覆盖率的候选可用于观察趋势，但不能与完整覆盖结果等同看待。
+          </p>
+        </CardFooter>
+      </Card>
+
+      <Card>
+        <CardHeader>
           <CardTitle>全部候选结果</CardTitle>
           <CardDescription>
             不满足覆盖率、峰值转速或峰值转矩约束的候选不参与排名，但保留在表中供诊断。
@@ -475,7 +608,7 @@ watch(
             </TableHeader>
             <TableBody>
               <TableRow
-                v-for="candidate in result.candidates"
+                v-for="candidate in visibleCandidates"
                 :key="candidate.gear_ratio"
               >
                 <TableCell>{{ candidate.rank ?? '—' }}</TableCell>
@@ -500,15 +633,18 @@ watch(
             </TableBody>
           </Table>
         </CardContent>
-        <CardFooter v-if="recommended" class="flex flex-col items-start gap-3">
-          <Separator />
-          <Button @click="emit('applyRatio', recommended.gear_ratio)">
-            <CheckCircle2Icon data-icon="inline-start" />
-            应用推荐减速比到整车参数
-          </Button>
+        <CardFooter class="flex flex-wrap items-center justify-between gap-3">
           <p class="text-sm text-muted-foreground">
-            应用后第一阶段及其下游评价结果会失效，需要使用新减速比重新计算。
+            已显示 {{ visibleCandidates.length }} / {{ result.candidates.length }} 条候选结果。
           </p>
+          <Button
+            v-if="result.candidates.length > 10"
+            variant="outline"
+            size="sm"
+            @click="showAllCandidates = !showAllCandidates"
+          >
+            {{ showAllCandidates ? '收起至前 10 条' : `查看全部 ${result.candidates.length} 条` }}
+          </Button>
         </CardFooter>
       </Card>
     </div>

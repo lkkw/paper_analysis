@@ -42,7 +42,7 @@ def analyze_demand(
     bucket_labels = ["0–20", "20–40", "40–60", "60–80", "80–100", "100–120", "≥120"]
     bucket_energy = [0.0 for _ in bucket_labels]
 
-    previous_motor_power_kw = 0.0
+    raw_motor_powers_kw: list[float] = []
     traction_energy_kwh = 0.0
     braking_energy_kwh = 0.0
 
@@ -91,18 +91,7 @@ def analyze_demand(
             2 * math.pi * motor_speed_rpm * motor_torque_nm / 60 / 1_000
         )
 
-        interval_energy_kwh = 0.0
-        if index > 0:
-            dt_s = point.time_s - cycle_points[index - 1].time_s
-            average_motor_power_kw = (previous_motor_power_kw + motor_power_kw) / 2
-            if average_motor_power_kw >= 0:
-                interval_energy_kwh = average_motor_power_kw * dt_s / 3_600
-                traction_energy_kwh += interval_energy_kwh
-                bucket_energy[_speed_bucket(point.speed_kmh)] += interval_energy_kwh
-            else:
-                braking_energy_kwh += abs(average_motor_power_kw) * dt_s / 3_600
-
-        previous_motor_power_kw = motor_power_kw
+        raw_motor_powers_kw.append(motor_power_kw)
         result_points.append(
             DemandPoint(
                 time_s=round(point.time_s, 6),
@@ -114,9 +103,65 @@ def analyze_demand(
                 motor_speed_rpm=round(motor_speed_rpm, 6),
                 motor_torque_nm=round(motor_torque_nm, 6),
                 motor_power_kw=round(motor_power_kw, 6),
-                interval_energy_kwh=round(interval_energy_kwh, 9),
+                interval_energy_kwh=0.0,
             )
         )
+
+    # Integrate positive and negative power separately. When an interval crosses
+    # zero, assuming linear power avoids cancelling traction and braking energy.
+    # Traction energy is attached to the positive-power endpoint so downstream
+    # MAP evaluation always uses a physically consistent operating point.
+    for index in range(1, len(result_points)):
+        dt_s = cycle_points[index].time_s - cycle_points[index - 1].time_s
+        previous_power_kw = raw_motor_powers_kw[index - 1]
+        current_power_kw = raw_motor_powers_kw[index]
+        traction_interval_kwh = 0.0
+        braking_interval_kwh = 0.0
+        traction_point_index: int | None = None
+
+        if previous_power_kw >= 0 and current_power_kw >= 0:
+            traction_interval_kwh = (
+                (previous_power_kw + current_power_kw) / 2 * dt_s / 3_600
+            )
+            traction_point_index = index if current_power_kw > 0 else index - 1
+        elif previous_power_kw <= 0 and current_power_kw <= 0:
+            braking_interval_kwh = (
+                abs(previous_power_kw + current_power_kw) / 2 * dt_s / 3_600
+            )
+        else:
+            zero_fraction = abs(previous_power_kw) / (
+                abs(previous_power_kw) + abs(current_power_kw)
+            )
+            previous_side_dt_s = dt_s * zero_fraction
+            current_side_dt_s = dt_s - previous_side_dt_s
+            if previous_power_kw > 0:
+                traction_interval_kwh = (
+                    previous_power_kw * previous_side_dt_s / 2 / 3_600
+                )
+                braking_interval_kwh = (
+                    abs(current_power_kw) * current_side_dt_s / 2 / 3_600
+                )
+                traction_point_index = index - 1
+            else:
+                braking_interval_kwh = (
+                    abs(previous_power_kw) * previous_side_dt_s / 2 / 3_600
+                )
+                traction_interval_kwh = (
+                    current_power_kw * current_side_dt_s / 2 / 3_600
+                )
+                traction_point_index = index
+
+        traction_energy_kwh += traction_interval_kwh
+        braking_energy_kwh += braking_interval_kwh
+        if traction_point_index is not None and traction_interval_kwh > 0:
+            traction_point = result_points[traction_point_index]
+            traction_point.interval_energy_kwh = round(
+                traction_point.interval_energy_kwh + traction_interval_kwh,
+                9,
+            )
+            bucket_energy[_speed_bucket(traction_point.speed_kmh)] += (
+                traction_interval_kwh
+            )
 
     total_bucket_energy = sum(bucket_energy)
     speed_distribution = [

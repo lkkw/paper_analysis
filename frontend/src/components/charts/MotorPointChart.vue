@@ -5,6 +5,7 @@ import { use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import { ScatterChart } from 'echarts/charts'
 import {
+  AriaComponent,
   DataZoomComponent,
   GridComponent,
   LegendComponent,
@@ -21,6 +22,7 @@ use([
   GridComponent,
   LegendComponent,
   TooltipComponent,
+  AriaComponent,
 ])
 
 const props = defineProps<{
@@ -62,6 +64,10 @@ const pointsByMode = computed(() => groupPoints(props.points))
 
 const option = computed<EChartsOption>(() => ({
   animationDuration: 350,
+  aria: {
+    enabled: true,
+    description: '电机需求运行点散点图，横轴为电机转速，纵轴为电机转矩，并区分驱动和制动状态。',
+  },
   color: ['#2563eb', '#f59e0b'],
   legend: {
     top: 0,

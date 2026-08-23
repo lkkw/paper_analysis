@@ -28,6 +28,7 @@ from app.models import (
 
 
 router = APIRouter(prefix="/api")
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
 
 def _replace_terms(text: str, replacements: dict[str, str]) -> str:
@@ -36,9 +37,16 @@ def _replace_terms(text: str, replacements: dict[str, str]) -> str:
     return text
 
 
+async def _read_upload_limited(file: UploadFile) -> bytes:
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="上传文件不能超过 5 MB。")
+    return content
+
+
 @router.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "service": "paper-analysis-backend"}
+    return {"status": "ok", "service": "powertrain-analysis-backend"}
 
 
 @router.post("/cycles/parse", response_model=CycleSummary)
@@ -49,7 +57,7 @@ async def parse_cycle(file: UploadFile = File(...)) -> CycleSummary:
             detail="请上传 CSV 或 XLSX 格式的工况文件。",
         )
 
-    content = await file.read()
+    content = await _read_upload_limited(file)
     try:
         parsed = parse_cycle_file(content, file.filename)
     except CycleValidationError as exc:
@@ -86,7 +94,7 @@ async def parse_motor_map(file: UploadFile = File(...)) -> MotorMapSummary:
             detail="请上传 CSV 或 XLSX 格式的电机效率 MAP。",
         )
 
-    content = await file.read()
+    content = await _read_upload_limited(file)
     try:
         return parse_motor_map_file(content, file.filename)
     except MotorMapValidationError as exc:
@@ -103,7 +111,7 @@ async def _parse_component_map(
             status_code=400,
             detail=f"请上传 CSV 或 XLSX 格式的{component_name}效率 MAP。",
         )
-    content = await file.read()
+    content = await _read_upload_limited(file)
     try:
         summary = parse_motor_map_file(
             content,

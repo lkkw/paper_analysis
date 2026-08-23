@@ -1,21 +1,38 @@
 <script setup lang="ts">
+import { defineAsyncComponent } from 'vue'
 import { useAnalysisStore } from '@/composables/useAnalysisStore'
 import { useDemandAnalysis } from '@/composables/useDemandAnalysis'
 import { ActivityIcon, FileSpreadsheetIcon, CalculatorIcon, CheckCircle2Icon, UploadIcon } from '@lucide/vue'
 import ProcessingNotices from '@/components/ProcessingNotices.vue'
-import CycleDemandChart from '@/components/charts/CycleDemandChart.vue'
-import MotorPointChart from '@/components/charts/MotorPointChart.vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
 import { Spinner } from '@/components/ui/spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
-const { selectedFile, cycle, uploading, analyzing, vehicle, result, summaryCards } = useAnalysisStore()
+const CycleDemandChart = defineAsyncComponent(
+  () => import('@/components/charts/CycleDemandChart.vue'),
+)
+const MotorPointChart = defineAsyncComponent(
+  () => import('@/components/charts/MotorPointChart.vue'),
+)
+
+const {
+  selectedFile,
+  cycle,
+  uploading,
+  analyzing,
+  vehicle,
+  result,
+  summaryCards,
+  vehicleErrors,
+  validVehicleParameters,
+  backendReady,
+} = useAnalysisStore()
 const { onFileChange, uploadCycle, analyze } = useDemandAnalysis()
 </script>
 
@@ -29,7 +46,7 @@ const { onFileChange, uploadCycle, analyze } = useDemandAnalysis()
       </AlertDescription>
     </Alert>
 
-    <div class="grid items-start gap-6 lg:grid-cols-[0.9fr_1.1fr]">
+    <div class="grid items-stretch gap-6 lg:grid-cols-[0.9fr_1.1fr]">
       <Card>
         <CardHeader>
           <CardTitle class="flex items-center gap-2">
@@ -42,11 +59,13 @@ const { onFileChange, uploadCycle, analyze } = useDemandAnalysis()
         </CardHeader>
         <CardContent class="flex flex-col gap-5">
           <FieldGroup>
-            <Field>
+            <Field :data-disabled="uploading || analyzing || !backendReady ? true : undefined">
               <FieldLabel for="cycle-file">工况 CSV/XLSX 文件</FieldLabel>
               <Input
                 id="cycle-file"
+                class="h-20 py-6"
                 type="file"
+                :disabled="uploading || analyzing || !backendReady"
                 accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 @change="onFileChange"
               />
@@ -56,12 +75,6 @@ const { onFileChange, uploadCycle, analyze } = useDemandAnalysis()
               </FieldDescription>
             </Field>
           </FieldGroup>
-
-          <Button :disabled="!selectedFile || uploading" @click="uploadCycle">
-            <Spinner v-if="uploading" data-icon="inline-start" />
-            <UploadIcon v-else data-icon="inline-start" />
-            {{ uploading ? '正在解析工况' : '上传并校验' }}
-          </Button>
 
           <Alert v-if="cycle">
             <CheckCircle2Icon />
@@ -77,6 +90,17 @@ const { onFileChange, uploadCycle, analyze } = useDemandAnalysis()
             title="工况数据处理提示"
           />
         </CardContent>
+        <CardFooter class="mt-auto">
+          <Button
+            class="w-full"
+            :disabled="!selectedFile || uploading || analyzing || !backendReady"
+            @click="uploadCycle"
+          >
+            <Spinner v-if="uploading" data-icon="inline-start" />
+            <UploadIcon v-else data-icon="inline-start" />
+            {{ uploading ? '正在解析工况' : '上传并校验' }}
+          </Button>
+        </CardFooter>
       </Card>
 
       <Card>
@@ -86,51 +110,172 @@ const { onFileChange, uploadCycle, analyze } = useDemandAnalysis()
             2. 整车与传动参数
           </CardTitle>
           <CardDescription>
-            默认值取自论文示例车型，可按当前车型修改。
+            默认值为典型示例车型参数，可按当前车型修改。
           </CardDescription>
         </CardHeader>
         <CardContent>
           <FieldGroup class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <Field>
+            <Field
+              :data-invalid="vehicleErrors.mass_kg ? true : undefined"
+              :data-disabled="analyzing || !backendReady ? true : undefined"
+            >
               <FieldLabel for="mass">整车质量 (kg)</FieldLabel>
-              <Input id="mass" v-model.number="vehicle.mass_kg" type="number" min="1" step="1" />
+              <Input
+                id="mass"
+                v-model.number="vehicle.mass_kg"
+                type="number"
+                min="0.001"
+                max="100000"
+                step="1"
+                :disabled="analyzing || !backendReady"
+                :aria-invalid="vehicleErrors.mass_kg ? true : undefined"
+              />
+              <FieldError v-if="vehicleErrors.mass_kg">{{ vehicleErrors.mass_kg }}</FieldError>
             </Field>
-            <Field>
+            <Field
+              :data-invalid="vehicleErrors.frontal_area_m2 ? true : undefined"
+              :data-disabled="analyzing || !backendReady ? true : undefined"
+            >
               <FieldLabel for="area">迎风面积 (m²)</FieldLabel>
-              <Input id="area" v-model.number="vehicle.frontal_area_m2" type="number" min="0.1" step="0.001" />
+              <Input
+                id="area"
+                v-model.number="vehicle.frontal_area_m2"
+                type="number"
+                min="0.001"
+                max="20"
+                step="0.001"
+                :disabled="analyzing || !backendReady"
+                :aria-invalid="vehicleErrors.frontal_area_m2 ? true : undefined"
+              />
+              <FieldError v-if="vehicleErrors.frontal_area_m2">{{ vehicleErrors.frontal_area_m2 }}</FieldError>
             </Field>
-            <Field>
+            <Field
+              :data-invalid="vehicleErrors.drag_coefficient ? true : undefined"
+              :data-disabled="analyzing || !backendReady ? true : undefined"
+            >
               <FieldLabel for="drag">空气阻力系数</FieldLabel>
-              <Input id="drag" v-model.number="vehicle.drag_coefficient" type="number" min="0" step="0.001" />
+              <Input
+                id="drag"
+                v-model.number="vehicle.drag_coefficient"
+                type="number"
+                min="0"
+                max="2"
+                step="0.001"
+                :disabled="analyzing || !backendReady"
+                :aria-invalid="vehicleErrors.drag_coefficient ? true : undefined"
+              />
+              <FieldError v-if="vehicleErrors.drag_coefficient">{{ vehicleErrors.drag_coefficient }}</FieldError>
             </Field>
-            <Field>
+            <Field
+              :data-invalid="vehicleErrors.rolling_resistance_coefficient ? true : undefined"
+              :data-disabled="analyzing || !backendReady ? true : undefined"
+            >
               <FieldLabel for="rolling">滚动阻力系数</FieldLabel>
-              <Input id="rolling" v-model.number="vehicle.rolling_resistance_coefficient" type="number" min="0" step="0.0001" />
+              <Input
+                id="rolling"
+                v-model.number="vehicle.rolling_resistance_coefficient"
+                type="number"
+                min="0"
+                max="0.2"
+                step="0.0001"
+                :disabled="analyzing || !backendReady"
+                :aria-invalid="vehicleErrors.rolling_resistance_coefficient ? true : undefined"
+              />
+              <FieldError v-if="vehicleErrors.rolling_resistance_coefficient">{{ vehicleErrors.rolling_resistance_coefficient }}</FieldError>
             </Field>
-            <Field>
+            <Field
+              :data-invalid="vehicleErrors.wheel_radius_m ? true : undefined"
+              :data-disabled="analyzing || !backendReady ? true : undefined"
+            >
               <FieldLabel for="radius">轮胎滚动半径 (m)</FieldLabel>
-              <Input id="radius" v-model.number="vehicle.wheel_radius_m" type="number" min="0.01" step="0.001" />
+              <Input
+                id="radius"
+                v-model.number="vehicle.wheel_radius_m"
+                type="number"
+                min="0.001"
+                max="2"
+                step="0.001"
+                :disabled="analyzing || !backendReady"
+                :aria-invalid="vehicleErrors.wheel_radius_m ? true : undefined"
+              />
+              <FieldError v-if="vehicleErrors.wheel_radius_m">{{ vehicleErrors.wheel_radius_m }}</FieldError>
             </Field>
-            <Field>
+            <Field
+              :data-invalid="vehicleErrors.gear_ratio ? true : undefined"
+              :data-disabled="analyzing || !backendReady ? true : undefined"
+            >
               <FieldLabel for="ratio">减速比</FieldLabel>
-              <Input id="ratio" v-model.number="vehicle.gear_ratio" type="number" min="0.1" step="0.001" />
+              <Input
+                id="ratio"
+                v-model.number="vehicle.gear_ratio"
+                type="number"
+                min="0.001"
+                max="100"
+                step="0.001"
+                :disabled="analyzing || !backendReady"
+                :aria-invalid="vehicleErrors.gear_ratio ? true : undefined"
+              />
+              <FieldError v-if="vehicleErrors.gear_ratio">{{ vehicleErrors.gear_ratio }}</FieldError>
             </Field>
-            <Field>
+            <Field
+              :data-invalid="vehicleErrors.reducer_efficiency ? true : undefined"
+              :data-disabled="analyzing || !backendReady ? true : undefined"
+            >
               <FieldLabel for="efficiency">减速器机械效率</FieldLabel>
-              <Input id="efficiency" v-model.number="vehicle.reducer_efficiency" type="number" min="0.01" max="1" step="0.001" />
+              <Input
+                id="efficiency"
+                v-model.number="vehicle.reducer_efficiency"
+                type="number"
+                min="0.001"
+                max="1"
+                step="0.001"
+                :disabled="analyzing || !backendReady"
+                :aria-invalid="vehicleErrors.reducer_efficiency ? true : undefined"
+              />
+              <FieldError v-if="vehicleErrors.reducer_efficiency">{{ vehicleErrors.reducer_efficiency }}</FieldError>
             </Field>
-            <Field>
+            <Field
+              :data-invalid="vehicleErrors.road_grade_pct ? true : undefined"
+              :data-disabled="analyzing || !backendReady ? true : undefined"
+            >
               <FieldLabel for="grade">道路坡度 (%)</FieldLabel>
-              <Input id="grade" v-model.number="vehicle.road_grade_pct" type="number" min="-50" max="50" step="0.1" />
+              <Input
+                id="grade"
+                v-model.number="vehicle.road_grade_pct"
+                type="number"
+                min="-50"
+                max="50"
+                step="0.1"
+                :disabled="analyzing || !backendReady"
+                :aria-invalid="vehicleErrors.road_grade_pct ? true : undefined"
+              />
+              <FieldError v-if="vehicleErrors.road_grade_pct">{{ vehicleErrors.road_grade_pct }}</FieldError>
             </Field>
-            <Field>
+            <Field
+              :data-invalid="vehicleErrors.rotating_mass_factor ? true : undefined"
+              :data-disabled="analyzing || !backendReady ? true : undefined"
+            >
               <FieldLabel for="rotating">旋转质量系数</FieldLabel>
-              <Input id="rotating" v-model.number="vehicle.rotating_mass_factor" type="number" min="1" max="2" step="0.01" />
+              <Input
+                id="rotating"
+                v-model.number="vehicle.rotating_mass_factor"
+                type="number"
+                min="1"
+                max="2"
+                step="0.01"
+                :disabled="analyzing || !backendReady"
+                :aria-invalid="vehicleErrors.rotating_mass_factor ? true : undefined"
+              />
+              <FieldError v-if="vehicleErrors.rotating_mass_factor">{{ vehicleErrors.rotating_mass_factor }}</FieldError>
             </Field>
           </FieldGroup>
         </CardContent>
-        <CardFooter>
-          <Button class="w-full" :disabled="!cycle || analyzing" @click="analyze">
+        <CardFooter class="mt-auto">
+          <Button
+            class="w-full"
+            :disabled="!cycle || analyzing || uploading || !validVehicleParameters || !backendReady"
+            @click="analyze"
+          >
             <Spinner v-if="analyzing" data-icon="inline-start" />
             <CalculatorIcon v-else data-icon="inline-start" />
             {{ analyzing ? '正在计算' : '开始工况需求分析' }}
@@ -143,7 +288,7 @@ const { onFileChange, uploadCycle, analyze } = useDemandAnalysis()
       <Empty v-if="!result" class="border bg-background py-16">
         <EmptyHeader class="max-w-md">
           <EmptyMedia variant="icon">
-            <ActivityIcon class="h-6 w-6" />
+            <ActivityIcon />
           </EmptyMedia>
           <EmptyTitle class="text-xl">等待工况需求计算</EmptyTitle>
           <EmptyDescription class="text-base mt-2 text-wrap">

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { defineAsyncComponent } from 'vue'
 import {
   AlertTriangleIcon,
   CheckCircle2Icon,
@@ -8,7 +9,6 @@ import {
 } from '@lucide/vue'
 import { useAnalysisStore } from '@/composables/useAnalysisStore'
 import { usePowertrainEvaluation } from '@/composables/usePowertrainEvaluation'
-import MotorEfficiencyMapChart from '@/components/charts/MotorEfficiencyMapChart.vue'
 import ProcessingNotices from '@/components/ProcessingNotices.vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -47,9 +47,13 @@ import {
   TableRow,
 } from '@/components/ui/table'
 
+const MotorEfficiencyMapChart = defineAsyncComponent(
+  () => import('@/components/charts/MotorEfficiencyMapChart.vue'),
+)
+
 const {
   result, cycle, motorMap, motorEvaluation, selectedMotorMapFile,
-  mapUploading, mapEvaluating, motorSummaryCards, activeStage,
+  mapUploading, mapEvaluating, motorSummaryCards, activeStage, backendReady,
 } = useAnalysisStore()
 const { onMotorMapFileChange, uploadMotorMap, evaluateMotor } = usePowertrainEvaluation()
 </script>
@@ -65,7 +69,7 @@ const { onMotorMapFileChange, uploadMotorMap, evaluateMotor } = usePowertrainEva
       </AlertDescription>
     </Alert>
 
-    <div class="grid items-start gap-6 lg:grid-cols-2">
+    <div class="grid items-stretch gap-6 lg:grid-cols-2">
       <Card>
         <CardHeader>
           <CardTitle class="flex items-center gap-2">
@@ -78,11 +82,13 @@ const { onMotorMapFileChange, uploadMotorMap, evaluateMotor } = usePowertrainEva
         </CardHeader>
         <CardContent class="flex flex-col gap-5">
           <FieldGroup>
-            <Field>
+            <Field :data-disabled="mapUploading || mapEvaluating || !backendReady ? true : undefined">
               <FieldLabel for="motor-map-file">电机效率 MAP 文件</FieldLabel>
               <Input
                 id="motor-map-file"
+                class="h-20 py-6"
                 type="file"
+                :disabled="mapUploading || mapEvaluating || !backendReady"
                 accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 @change="onMotorMapFileChange"
               />
@@ -92,12 +98,6 @@ const { onMotorMapFileChange, uploadMotorMap, evaluateMotor } = usePowertrainEva
               </FieldDescription>
             </Field>
           </FieldGroup>
-
-          <Button :disabled="!selectedMotorMapFile || mapUploading" @click="uploadMotorMap">
-            <Spinner v-if="mapUploading" data-icon="inline-start" />
-            <UploadIcon v-else data-icon="inline-start" />
-            {{ mapUploading ? '正在解析 MAP' : '上传并校验 MAP' }}
-          </Button>
 
           <Alert v-if="motorMap">
             <CheckCircle2Icon />
@@ -115,6 +115,17 @@ const { onMotorMapFileChange, uploadMotorMap, evaluateMotor } = usePowertrainEva
             title="MAP 数据处理提示"
           />
         </CardContent>
+        <CardFooter class="mt-auto">
+          <Button
+            class="w-full"
+            :disabled="!selectedMotorMapFile || mapUploading || mapEvaluating || !backendReady"
+            @click="uploadMotorMap"
+          >
+            <Spinner v-if="mapUploading" data-icon="inline-start" />
+            <UploadIcon v-else data-icon="inline-start" />
+            {{ mapUploading ? '正在解析 MAP' : '上传并校验 MAP' }}
+          </Button>
+        </CardFooter>
       </Card>
 
       <Card>
@@ -154,7 +165,7 @@ const { onMotorMapFileChange, uploadMotorMap, evaluateMotor } = usePowertrainEva
             </Badge>
           </div>
         </CardContent>
-        <CardFooter class="flex flex-col gap-3">
+        <CardFooter class="mt-auto flex flex-col gap-3">
           <Button
             v-if="!result"
             variant="outline"
@@ -165,7 +176,7 @@ const { onMotorMapFileChange, uploadMotorMap, evaluateMotor } = usePowertrainEva
           </Button>
           <Button
             class="w-full"
-            :disabled="!result || !motorMap || mapEvaluating"
+            :disabled="!result || !motorMap || mapEvaluating || mapUploading || !backendReady"
             @click="evaluateMotor"
           >
             <Spinner v-if="mapEvaluating" data-icon="inline-start" />
@@ -180,7 +191,7 @@ const { onMotorMapFileChange, uploadMotorMap, evaluateMotor } = usePowertrainEva
       <Empty v-if="!motorEvaluation" class="border bg-background py-16">
         <EmptyHeader class="max-w-md">
           <EmptyMedia variant="icon">
-            <MapIcon class="h-6 w-6" />
+            <MapIcon />
           </EmptyMedia>
           <EmptyTitle class="text-xl">等待电机方案评价</EmptyTitle>
           <EmptyDescription class="text-base mt-2 text-wrap">

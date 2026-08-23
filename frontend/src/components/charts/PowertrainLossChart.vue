@@ -4,6 +4,7 @@ import VChart from 'vue-echarts'
 import { use } from 'echarts/core'
 import { BarChart } from 'echarts/charts'
 import {
+  AriaComponent,
   GridComponent,
   TooltipComponent,
 } from 'echarts/components'
@@ -17,6 +18,7 @@ use([
   BarChart,
   GridComponent,
   TooltipComponent,
+  AriaComponent,
 ])
 
 const props = defineProps<{
@@ -25,6 +27,10 @@ const props = defineProps<{
 
 const option = computed<EChartsOption>(() => ({
   animationDuration: 350,
+  aria: {
+    enabled: true,
+    description: '动力总成能量损失柱状图，比较减速器、电机和控制器的损失。',
+  },
   tooltip: {
     trigger: 'axis',
     axisPointer: { type: 'shadow' },

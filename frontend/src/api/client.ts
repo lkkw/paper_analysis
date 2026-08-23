@@ -18,6 +18,11 @@ interface ErrorPayload {
   detail?: string | Array<{ msg?: string }>
 }
 
+interface HealthResponse {
+  status: string
+  service: string
+}
+
 const alova = createAlova({
   baseURL: import.meta.env.VITE_API_BASE_URL ?? '/api',
   requestAdapter: adapterFetch(),
@@ -37,6 +42,24 @@ const alova = createAlova({
     },
   },
 })
+
+export async function checkBackendService(): Promise<void> {
+  try {
+    const health = await alova.Get<HealthResponse>('/health')
+    if (
+      health.status !== 'ok'
+      || health.service !== 'powertrain-analysis-backend'
+    ) {
+      throw new Error('当前 API 地址返回了其他服务，未识别到动力总成分析后端。')
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '未知连接错误'
+    if (message.includes('其他服务')) throw error
+    throw new Error(
+      `无法连接动力总成分析后端，当前 API 地址可能未启动或指向其他项目（${message}）。`,
+    )
+  }
+}
 
 export async function parseCycleFile(file: File): Promise<CycleSummary> {
   const formData = new FormData()

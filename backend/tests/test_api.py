@@ -15,6 +15,7 @@ def test_health() -> None:
     response = client.get("/api/health")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
+    assert response.json()["service"] == "powertrain-analysis-backend"
 
 
 def test_parse_cycle_and_run_demand_analysis() -> None:
@@ -53,6 +54,44 @@ def test_parse_cycle_and_run_demand_analysis() -> None:
     assert result["summary"]["peak_motor_torque_nm"] > 0
     assert result["summary"]["traction_mechanical_energy_kwh"] > 0
     assert "不使用" in result["scope"]
+
+
+def test_demand_energy_crossing_zero_stays_on_traction_point() -> None:
+    response = client.post(
+        "/api/demand-analysis",
+        json={
+            "cycle_points": [
+                {"time_s": 0, "speed_kmh": 0},
+                {"time_s": 1, "speed_kmh": 10},
+                {"time_s": 2, "speed_kmh": 9},
+            ],
+            "vehicle": {},
+        },
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    energy_points = [
+        point for point in result["points"] if point["interval_energy_kwh"] > 0
+    ]
+    assert energy_points
+    assert all(point["motor_power_kw"] > 0 for point in energy_points)
+    assert all(point["motor_torque_nm"] > 0 for point in energy_points)
+    assert abs(
+        sum(point["interval_energy_kwh"] for point in energy_points)
+        - result["summary"]["traction_mechanical_energy_kwh"]
+    ) < 1e-6
+    assert result["summary"]["braking_mechanical_energy_kwh"] > 0
+
+
+def test_upload_rejects_files_larger_than_five_megabytes() -> None:
+    response = client.post(
+        "/api/cycles/parse",
+        files={"file": ("large.csv", b"x" * (5 * 1024 * 1024 + 1), "text/csv")},
+    )
+
+    assert response.status_code == 413
+    assert "不能超过 5 MB" in response.json()["detail"]
 
 
 def test_parse_cycle_with_chinese_headers() -> None:
